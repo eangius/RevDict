@@ -18,7 +18,7 @@ dev = [{ include-group = "test" }, { include-group = "lint" }]
 docs = [  # API docs site; build command in CONTRIBUTING.md
     "revdict",          # autodoc imports the installed library
     "sphinx>=8.1",
-    "furo>=2024.8",     # theme
+    "sphinx-rtd-theme>=3",  # Read the Docs look, the de-facto standard for Python libraries
     "myst-parser>=4",   # Markdown pages
 ]
 

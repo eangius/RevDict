@@ -23,6 +23,6 @@ autoclass_content = "both"  # constructor parameters are documented on the class
 autodoc_typehints = "signature"  # types live in signatures; docstrings carry meaning only
 intersphinx_mapping = {"python": ("https://docs.python.org/3", None)}
 
-html_theme = "furo"
-html_title = f"revdict {release}"
+html_theme = "sphinx_rtd_theme"
+html_theme_options = {"collapse_navigation": False}  # sidebar shows every page's sections, not just the open one
 html_baseurl = "https://eangius.github.io/RevDict/"

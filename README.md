@@ -1,6 +1,7 @@
 # RevDict
 
 Offline multilingual reverse dictionary lookup. Describe a concept, get the best word.
+Read the [api-docs](https://eangius.github.io/RevDict/).
 
 ## Getting Started
 
@@ -13,7 +14,7 @@ Offline multilingual reverse dictionary lookup. Describe a concept, get the best
     ```python
     import revdict
 
-    dictionary = revdict.Engine("en")
-    for match in dictionary.reverse("a vast body of salt water").matches:
-        print(f"{match.score:.3f} @ [{match.term}]: {match.sense.definition}")
+    dictionary = revdict.Engine(input_lang="en")
+    for lookup in dictionary.reverse(query="a vast body of salt water").matches:
+        print(f"{lookup.score:.3f} @ [{lookup.term}]: {lookup.sense.definition}")
     ```
