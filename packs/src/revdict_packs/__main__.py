@@ -1,0 +1,67 @@
+"""
+ABOUT: command line utility to build language packs.
+usage: python -m revdict_packs --help;
+"""
+
+import argparse
+import logging
+import sys
+
+from revdict_packs import log
+from revdict_packs.build import Build, PackConfig
+
+STEPS = (
+    "lexicon",  # terms, definitions, senses & spellings
+    "embed",  # one full-length  vector per definition
+    "eval",  # score candidate vector reductions on the language's eval set, if it has one
+    "assemble",  # reduce vectors & write the distributable pack
+)
+
+
+def command_line() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Build a language pack.",
+        prog=f"python -m {__package__}",
+    )
+    parser.add_argument(
+        "step",
+        help="pipeline step to run (cached outputs are reused); 'all' runs every step in order",
+        choices=(*STEPS, "all"),
+    )
+    parser.add_argument(
+        "lang",
+        help="language to build",
+        choices=PackConfig.languages(),
+        nargs="?",
+        default="en",
+    )
+    parser.add_argument(
+        "--sample",
+        help="build from N random terms (plus anchors) for a quick run",
+        type=int,
+        default=None,  # full build
+    )
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = command_line()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")  # stderr
+    build = Build(args.lang, args.sample)
+    actions = {
+        "lexicon": build.lexicon,
+        "embed": build.embeddings,
+        "eval": build.evaluate,
+        "assemble": build.assemble,
+    }
+    for step in STEPS if args.step == "all" else (args.step,):
+        if step != "eval" or build.config.eval is not None:  # languages without an eval set skip it
+            actions[step]()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        log.warning("interrupted")
+        sys.exit(128 + 2)  # shell convention

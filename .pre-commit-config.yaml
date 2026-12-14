@@ -1,0 +1,27 @@
+# ABOUT: Sanity checks on every commit. Install once with `uv run pre-commit install`; &
+# invoke manually via `uv run pre-commit run --all-files`.
+repos:
+  - repo: local
+    hooks:
+      - id: uv-lock
+        name: uv.lock matches the pyproject files
+        entry: uv lock --check
+        language: system
+        files: ^(uv\.lock|(.*/)?pyproject\.toml)$
+        pass_filenames: false
+      - id: ruff-check
+        name: ruff lint (auto-fixes)
+        entry: uv run ruff check --fix --force-exclude  # honour excludes for files passed by name
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format --force-exclude
+        language: system
+        types: [python]
+      - id: mypy
+        name: mypy (strict)
+        entry: uv run mypy
+        language: system
+        types: [python]
+        pass_filenames: false  # checks the configured source trees as a whole

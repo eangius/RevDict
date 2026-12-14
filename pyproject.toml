@@ -9,7 +9,11 @@ members = [
 
 [dependency-groups]
 test = ["pytest>=8", "hypothesis>=6"]
-lint = ["ruff>=0.8", "mypy>=1.13"]
+lint = [
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "pre-commit>=4",
+]
 dev = [{ include-group = "test" }, { include-group = "lint" }]
 
 [tool.uv.sources]  # inherited by every member
@@ -26,6 +30,7 @@ markers = ["slow: needs the real model and language packs"]
 
 [tool.ruff]
 target-version = "py311"
+line-length = 120
 src = [
     "library/src",
     "library/tests",
@@ -53,3 +58,7 @@ files = [
     "library/src",
     "packs/src"
 ]
+
+[[tool.mypy.overrides]]
+module = ["onnxruntime"]  # ships no type hints
+ignore_missing_imports = true

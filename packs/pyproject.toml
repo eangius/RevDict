@@ -1,4 +1,4 @@
-# ABOUT: Build-time tooling pkg, evaluate & releases language packs.
+# ABOUT: build-time tooling that builds & evaluates language packs.
 # Never published; packs ship as GitHub Release assets, not via PyPI.
 # Build-only dependencies belong here, never in the root `revdict` package.
 
@@ -15,4 +15,5 @@ classifiers = [
 ]
 dependencies = [
     "revdict",
+    "wordfreq>=3.1",
 ]

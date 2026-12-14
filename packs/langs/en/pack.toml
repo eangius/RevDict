@@ -1,0 +1,4 @@
+# English pack: definitions come from the kaikki.org extraction of English Wiktionary.
+source = "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl"
+probes = ["ocean", "tomorrow", "dog"]  # kept in every sample build: the acceptance tests use them
+eval = "hill2016"  # Hill et al. 2016 reverse-dictionary test sets
