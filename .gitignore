@@ -17,6 +17,7 @@ __pycache__/
 .idea/
 .vscode/
 .DS_Store
+*.diff
 
 # Pack builder workspace
 /packs/build/
@@ -24,3 +25,6 @@ __pycache__/
 # Model weights
 *.onnx
 *.gguf
+
+# github pages build
+/docs/_build/
