@@ -1,4 +1,4 @@
-"""Language-pack format: the on-disk contract between the pack builder and the library.
+"""Language-pack format: the on-disk contract between the pack builder and the library. All pack SQL lives here.
 
 A pack is a directory holding:
     manifest.json    provenance, counts, dims, per-file sha256
@@ -7,11 +7,10 @@ A pack is a directory holding:
     prefix.npy       float16 [definitions, PREFIX_DIMS], shortlist stage of the two-stage search
 """
 
-from __future__ import annotations
-
 import hashlib
 import json
 import sqlite3
+import weakref
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -21,19 +20,20 @@ from typing import Self
 import numpy as np
 import numpy.typing as npt
 
+from revdict.errors import PackError
+
 FORMAT_VERSION = 1
 DIMS = 512  # truncate + int8; chosen on the full English eval (CLAUDE.md, Pending decisions)
 PREFIX_DIMS = 64
 
 Floats = npt.NDArray[np.float32]
-
-
-class PackError(Exception):
-    """A pack is missing, corrupt, or in an unsupported format."""
+Ints = npt.NDArray[np.int64]
 
 
 @dataclass(frozen=True)
 class Term:
+    """A word or phrase: its spelling, wordfreq frequency (share of all words), and pronunciation if known."""
+
     text: str
     frequency: float
     ipa: str | None = None
@@ -41,6 +41,8 @@ class Term:
 
 @dataclass(frozen=True)
 class Sense:
+    """One meaning of a term, by index: which term, which (shared, deduplicated) definition, part of speech, tags."""
+
     term: int  # index into Lexicon.terms
     definition: int  # index into Lexicon.definitions, i.e. the vector row
     pos: str
@@ -80,8 +82,8 @@ class Lexicon:
                 terms=[Term(*row) for row in db.execute("SELECT text, frequency, ipa FROM terms ORDER BY id")],
                 definitions=[row[0] for row in db.execute("SELECT text FROM definitions ORDER BY id")],
                 senses=[
-                    Sense(term, definition, pos, tuple(filter(None, tags.split(","))))
-                    for term, definition, pos, tags in db.execute("SELECT * FROM senses ORDER BY rowid")
+                    Sense(term, definition, pos, _split_tags(tags))
+                    for term, definition, pos, tags in db.execute("SELECT * FROM senses ORDER BY term, rowid")
                 ],
                 spellings=list(db.execute("SELECT form, term FROM spellings ORDER BY rowid")),
             )
@@ -89,6 +91,8 @@ class Lexicon:
 
 @dataclass(frozen=True)
 class Manifest:
+    """What a pack is and how it was made; saved as ``manifest.json`` and read before anything else."""
+
     lang: str
     model: str
     dims: int
@@ -152,7 +156,7 @@ def write_pack(
 
 
 class Pack:
-    """Read-only view of an installed pack; vectors are memory-mapped, not loaded."""
+    """Read-only view of a pack on disk; vectors are memory-mapped, not loaded."""
 
     def __init__(self, directory: Path) -> None:
         if not (directory / _MANIFEST).is_file():
@@ -162,17 +166,44 @@ class Pack:
         self.vectors: npt.NDArray[np.int8] = np.load(directory / _VECTORS, mmap_mode="r")
         self.prefix: npt.NDArray[np.float16] = np.load(directory / _PREFIX, mmap_mode="r")
         self.db = _read_only(directory / _LEXICON)
+        self._close_db = weakref.finalize(self, self.db.close)  # on garbage collection or exit, if not closed first
 
     def lexicon(self) -> Lexicon:
+        """:returns: The whole text side, loaded into memory (for building and evaluation, not search)."""
         return Lexicon.load(self.directory / _LEXICON)
 
+    def sense_index(self) -> Ints:
+        """:returns: ``(definition, term)`` index pairs, one row per sense, in no particular order."""
+        rows = self.db.execute("SELECT definition, term FROM senses").fetchall()
+        return np.array(rows, np.int64).reshape(-1, 2)
+
+    def frequencies(self) -> npt.NDArray[np.float64]:
+        """:returns: wordfreq frequency of each term, by term index."""
+        return np.array([f for (f,) in self.db.execute("SELECT frequency FROM terms ORDER BY id")], np.float64)
+
+    def describe(self, term: int, definition: int) -> tuple[str, str, str, tuple[str, ...]]:
+        """
+        :param term: Term index.
+        :param definition: Index of a definition of that term.
+        :returns: The sense's term text, definition text, part of speech and tags.
+        """
+        text, gloss, pos, tags = self.db.execute(
+            "SELECT t.text, d.text, s.pos, s.tags FROM senses s"
+            " JOIN terms t ON t.id = s.term JOIN definitions d ON d.id = s.definition"
+            " WHERE s.term = ? AND s.definition = ? LIMIT 1",
+            (term, definition),
+        ).fetchone()
+        return text, gloss, pos, _split_tags(tags)
+
     def verify(self) -> None:
+        """:raises PackError: If any file's sha256 differs from the manifest's."""
         for name, expected in self.manifest.files.items():
             if _sha256(self.directory / name) != expected:
                 raise PackError(f"{self.directory / name}: checksum mismatch")
 
     def close(self) -> None:
-        self.db.close()
+        """Close the database; memory maps are released with the object."""
+        self._close_db()  # idempotent: runs the close only once
 
     def __enter__(self) -> Self:
         return self
@@ -200,9 +231,10 @@ def _read_only(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
 
 
+def _split_tags(stored: str) -> tuple[str, ...]:
+    return tuple(filter(None, stored.split(",")))  # stored comma-joined; "" means no tags
+
+
 def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
     with path.open("rb") as file:
-        while chunk := file.read(1 << 20):
-            digest.update(chunk)
-    return digest.hexdigest()
+        return hashlib.file_digest(file, "sha256").hexdigest()

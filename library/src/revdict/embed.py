@@ -1,5 +1,7 @@
-"""Text embedding with Qwen3-Embedding-0.6B (int8 ONNX). Shared by pack building and queries so both
-sides produce comparable vectors."""
+"""
+ABOUT: Text sentence embedding with int8 ONNX. Shared by pack building & queries so both
+sides produce comparable vectors.
+"""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -9,6 +11,8 @@ import numpy.typing as npt
 import onnxruntime as ort
 from tokenizers import Tokenizer
 
+from revdict.errors import NotInstalledError
+
 MODEL_REPO = "onnx-community/Qwen3-Embedding-0.6B-ONNX"
 MODEL_REVISION = "c25a394dd583836952667c12f008335071b3f43d"
 MODEL_FILES = {  # repo path -> sha256 (None: small, not pinned by hash)
@@ -16,13 +20,16 @@ MODEL_FILES = {  # repo path -> sha256 (None: small, not pinned by hash)
     "tokenizer.json": None,
 }
 MODEL_ID = f"{MODEL_REPO}@{MODEL_REVISION[:12]}/model_int8"
+MODEL_SLUG = MODEL_ID.replace("/", "_")  # MODEL_ID as one folder name
+MODEL_DIMS = 1024  # width of the model's output vectors, before any pack reduction
 QUERY_TASK = "Given a description of a concept, retrieve the dictionary definitions of the word it describes"
 
 Floats = npt.NDArray[np.float32]
 
 
 class Embedder:
-    """Unit-length 1024-d vectors. Documents are embedded as-is; queries carry the task instruction
+    """
+    Unit-length :data:`MODEL_DIMS`-d vectors. Documents are embedded as-is; queries carry the task instruction
     (Qwen3-Embedding is instruction-aware on the query side only).
 
     One text per model call: the int8 model quantizes activations with one scale per batch, so batching
@@ -30,15 +37,36 @@ class Embedder:
     """
 
     def __init__(self, model_dir: Path, *, max_tokens: int = 128) -> None:
+        """
+        :param model_dir: Folder holding the files of :data:`MODEL_FILES` (flat, by file name).
+        :param max_tokens: Longer texts are truncated to this many tokens.
+        :raises NotInstalledError: If a model file is missing.
+        """
+        if not all((model_dir / Path(name).name).is_file() for name in MODEL_FILES):
+            raise NotInstalledError(None, model_dir)
         self._session = ort.InferenceSession(str(model_dir / "model_int8.onnx"), providers=["CPUExecutionProvider"])
         self._tokenizer = Tokenizer.from_file(str(model_dir / "tokenizer.json"))  # appends <|endoftext|>
         self._tokenizer.enable_truncation(max_tokens)
         self._past = [i for i in self._session.get_inputs() if i.name.startswith("past_key_values.")]
 
     def documents(self, texts: Sequence[str]) -> Floats:
-        return np.stack([self._run(text) for text in texts]) if texts else np.empty((0, 1024), np.float32)
+        """
+        Embed definitions as-is (no task instruction), one model call per text so each vector is
+        independent of the others.
+
+        :param texts: Texts to embed; each is truncated to ``max_tokens`` tokens.
+        :returns: Unit-length vectors of shape ``(len(texts), MODEL_DIMS)``, row-aligned with ``texts``;
+            shape ``(0, MODEL_DIMS)`` if ``texts`` is empty.
+        """
+        return np.stack([self._run(text) for text in texts]) if texts else np.empty((0, MODEL_DIMS), np.float32)
 
     def query(self, text: str) -> Floats:
+        """
+        Embed a search query, prefixed with the retrieval task instruction.
+
+        :param text: Query text.
+        :returns: Unit-length vector of shape ``(MODEL_DIMS,)``.
+        """
         return self._run(f"Instruct: {QUERY_TASK}\nQuery:{text}")
 
     def _run(self, text: str) -> Floats:
