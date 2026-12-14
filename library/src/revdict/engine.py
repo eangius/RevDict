@@ -13,7 +13,7 @@ from revdict.results import Match, Result, Sense
 from revdict.search import Index
 
 ALLOWED_DIMS = (32, 64, 128, 256, 512)  # vector lengths the embedding model was trained to support
-DEFAULT_RARITY = 0.0  # TODO: set from the full English eval
+DEFAULT_RARITY = -0.25  # mild common-word preference: Hill human acc@10 .45 -> .48, gloss sets .41 -> .39 (CLAUDE.md)
 QUERY_CACHE = 256  # embedded queries kept, so re-asking at other settings needs no model call
 OPERATORS = ("${", "-{", "&{")  # query syntax (design §8), not supported yet
 
