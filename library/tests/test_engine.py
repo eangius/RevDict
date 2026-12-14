@@ -34,7 +34,7 @@ def test__missing_data_names_what_and_where(tmp_path: Path, write_random_pack) -
         write_random_pack(storage.pack_dir(tmp_path, "xx"))
         with pytest.raises(revdict.NotInstalledError) as missing_model:
             rd.reverse("a dog")
-        assert missing_model.value.lang is None and isinstance(missing_model.value, revdict.RevdictError)
+        assert missing_model.value.lang is None and isinstance(missing_model.value, revdict.Error)
 
 
 # Packs whose vectors came from another model are refused, not silently mis-searched.

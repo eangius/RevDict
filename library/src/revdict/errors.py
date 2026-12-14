@@ -1,13 +1,13 @@
-"""Exceptions raised by revdict. Catch :class:`RevdictError` to handle all of them."""
+"""Exceptions raised by revdict. Catch :class:`Error` to handle all of them."""
 
 from pathlib import Path
 
 
-class RevdictError(Exception):
+class Error(Exception):
     """Base class of every error revdict raises on purpose."""
 
 
-class NotInstalledError(RevdictError):
+class NotInstalledError(Error):
     """
     Data that a call needs (a language pack or the embedding model) is not in the data folder.
 
@@ -22,5 +22,5 @@ class NotInstalledError(RevdictError):
         super().__init__(f"{what} is not installed at {path}")
 
 
-class PackError(RevdictError):
+class PackError(Error):
     """A language pack is corrupt, incomplete, or incompatible with this version of revdict."""
