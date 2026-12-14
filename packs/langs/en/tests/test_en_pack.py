@@ -4,14 +4,13 @@ import os
 from collections.abc import Iterator
 from pathlib import Path
 
-import numpy as np
 import pytest
 
-from revdict.embed import Embedder
-from revdict.pack import Pack, truncate
+import revdict
+from revdict import storage
+from revdict.pack import Pack
 from revdict_packs import BUILD_DIR, DOWNLOADS_DIR
 from revdict_packs.build import PackConfig
-from revdict_packs.evaluate import TermRanker
 
 PACK = Path(os.environ.get("REVDICT_PACK", BUILD_DIR / "en" / "pack"))
 SPELLINGS = [("dogs", "dog")]  # (inflected form, base term)
@@ -23,6 +22,17 @@ def pack() -> Iterator[Pack]:
     if not (PACK / "manifest.json").exists():
         pytest.skip(f"no pack at {PACK}")
     with Pack(PACK) as opened:
+        yield opened
+
+
+@pytest.fixture(scope="module")
+def engine(pack: Pack, tmp_path_factory: pytest.TempPathFactory) -> Iterator[revdict.Engine]:
+    """Engine over the built pack and the build's model, linked into a throwaway data folder."""
+    root = tmp_path_factory.mktemp("data")
+    for link, target in ((storage.pack_dir(root, "en"), PACK), (storage.model_dir(root), DOWNLOADS_DIR)):
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target.resolve(), target_is_directory=True)
+    with revdict.Engine("en", data_dir=root) as opened:
         yield opened
 
 
@@ -50,7 +60,5 @@ def test__inflections_resolve_to_base_form(pack: Pack, form: str, term: str) -> 
 # A plain description finds its word within the top 10.
 @pytest.mark.slow
 @pytest.mark.parametrize(("description", "word"), DESCRIPTIONS)
-def test__description_finds_word_in_top_10(pack: Pack, description: str, word: str) -> None:
-    query = truncate(Embedder(DOWNLOADS_DIR).query(description), pack.manifest.dims)[None, :]
-    definitions = truncate(np.asarray(pack.vectors, np.float32), pack.manifest.dims)
-    assert TermRanker(pack.lexicon()).ranks(query, definitions, [word])[0] <= 10
+def test__description_finds_word_in_top_10(engine: revdict.Engine, description: str, word: str) -> None:
+    assert word in [match.term for match in engine.reverse(description, limit=10).matches]

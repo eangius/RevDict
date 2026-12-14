@@ -6,6 +6,7 @@ A sample build (random terms plus anchor words) exercises the whole pipeline in 
 
 import json
 import random
+import shutil
 import tomllib
 from dataclasses import dataclass
 from importlib.metadata import version
@@ -15,7 +16,8 @@ from typing import Self
 import numpy as np
 import numpy.typing as npt
 
-from revdict.embed import MODEL_FILES, MODEL_ID, MODEL_REPO, MODEL_REVISION, Embedder
+from revdict import storage
+from revdict.embed import MODEL_FILES, MODEL_ID, MODEL_REPO, MODEL_REVISION, MODEL_SLUG, Embedder
 from revdict.pack import Lexicon, Manifest, Sense, write_pack
 from revdict_packs import BUILD_DIR, DOWNLOADS_DIR, PACKS_DIR, log
 from revdict_packs.embeddings import embed_all
@@ -136,7 +138,7 @@ class Build:
         """
         path = self.directory / "embeddings.npy"
         if not path.exists():
-            cache = BUILD_DIR / "cache" / MODEL_ID.replace("/", "_")
+            cache = BUILD_DIR / "cache" / MODEL_SLUG
             vectors = embed_all(self.lexicon().definitions, Embedder(_model()).documents, cache)
             with atomic(path) as partial:
                 np.save(partial, vectors)
@@ -171,6 +173,31 @@ class Build:
         return write_pack(
             self.directory / "pack", self.lexicon(), vectors, lang=self.lang, model=MODEL_ID, sources=self.sources()
         )
+
+    def install(self, data_dir: Path | None = None) -> Path:
+        """Copy the built pack and the embedding model into a revdict data folder, where ``revdict.Engine`` finds
+        them. Stands in for downloading until packs are released. Assembles the pack first if missing.
+
+        :param data_dir: Target data folder; ``None`` resolves it as ``revdict.Engine`` does (``$REVDICT_HOME``,
+            else the per-user data folder).
+        :returns: The installed pack's folder. A sample build installs under the plain language code.
+        """
+        root = storage.root(data_dir)
+        pack = self.directory / "pack"
+        if not (pack / "manifest.json").exists():
+            self.assemble()
+        model = storage.model_dir(root)
+        model.mkdir(parents=True, exist_ok=True)
+        for file in (Path(name).name for name in MODEL_FILES):
+            shutil.copy2(_model() / file, model / file)
+        target = storage.pack_dir(root, self.lang)
+        staged = target.with_name(f"{target.name}.partial")  # swap in whole, so Engine never sees a half copy
+        shutil.rmtree(staged, ignore_errors=True)
+        shutil.copytree(pack, staged)
+        shutil.rmtree(target, ignore_errors=True)
+        staged.rename(target)
+        log.info("installed %s and the model into %s", pack, root)
+        return target
 
     def _eval_cases(self) -> Cases:
         if self.config.eval is None:

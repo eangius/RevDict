@@ -11,7 +11,9 @@ from collections.abc import Callable
 import numpy as np
 import numpy.typing as npt
 
-from revdict.pack import Lexicon, quantize, truncate
+from revdict.embed import MODEL_DIMS
+from revdict.pack import DIMS, Lexicon, quantize, truncate
+from revdict.search import RARITY_SCALE, rareness
 from revdict_packs import DOWNLOADS_DIR
 from revdict_packs.files import fetch
 
@@ -19,6 +21,8 @@ HILL_URL = (
     "https://drive.usercontent.google.com/download?id=1ihfElRULa6bg_jpwzeHSJEC2KQc_w25p&export=download&confirm=t"
 )
 HILL_SHA256 = "f0f5a28e9d0b93c2392f5d5589b2fd8120324c9a1315ecd4cd6583c51b4f028b"  # MultiRD mirror of the data
+PACK_VARIANT = f"truncate-{DIMS}-int8"  # the reduction packs ship; rarity is scored on it
+RARITIES = (-1.0, -0.5, -0.25, -0.1, 0.25)  # Engine rarity settings to compare against 0 (off)
 HILL_SETS = {"seen": "data_test_500_rand1_seen", "unseen": "data_test_500_rand1_unseen", "human": "data_desc_c"}
 
 Floats = npt.NDArray[np.float32]
@@ -64,11 +68,14 @@ class TermRanker:
             raise ValueError("every term needs at least one sense, grouped in term order")
         self._index = {term.text: i for i, term in enumerate(lexicon.terms)}
 
-    def ranks(self, queries: Floats, definitions: Floats, targets: list[str]) -> npt.NDArray[np.float64]:
+    def ranks(
+        self, queries: Floats, definitions: Floats, targets: list[str], bias: Floats | None = None
+    ) -> npt.NDArray[np.float64]:
         """
         :param queries: Query vectors, row-aligned with ``targets``.
         :param definitions: Definition vectors in the same space as ``queries``.
         :param targets: Expected word per query.
+        :param bias: Score added per term (e.g. the Engine's rarity term), if any.
         :returns: 1-based rank of each target among all terms (ties favour the target); ``inf`` when the
             target is not in the lexicon.
         """
@@ -76,6 +83,8 @@ class TermRanker:
         for start in range(0, len(targets), self.BATCH):
             sims = queries[start : start + self.BATCH] @ definitions.T
             scores = np.maximum.reduceat(sims[:, self._sense_definition], self._starts, axis=1)
+            if bias is not None:
+                scores += bias
             for row, target in enumerate(targets[start : start + self.BATCH]):
                 if (term := self._index.get(target)) is not None:
                     out[start + row] = 1 + np.count_nonzero(scores[row] > scores[row, term])
@@ -107,19 +116,20 @@ def variants(definitions: Floats, seed: int = 0) -> dict[str, tuple[Reduce, Redu
         return lambda v: truncate(np.sign(truncate(v, dims)), dims)  # cosine of sign vectors ~ Hamming
 
     out: dict[str, tuple[Reduce, Reduce]] = {}
-    for dims in (64, 128, 256, 512, 1024):
+    for dims in (64, 128, 256, 512, MODEL_DIMS):
         out[f"truncate-{dims}"] = (cut(dims), cut(dims))
         out[f"pca-{dims}"] = (pca(dims), pca(dims))
     for dims in (256, 512):
         out[f"truncate-{dims}-int8"] = (int8(dims), cut(dims))
-    for dims in (512, 1024):
+    for dims in (512, MODEL_DIMS):
         out[f"truncate-{dims}-1bit"] = (bits(dims), bits(dims))
     return out
 
 
 def evaluate(lexicon: Lexicon, definitions: Floats, queries: dict[str, Floats], cases: Cases) -> Results:
     """
-    Rank every case's target word under each candidate reduction.
+    Rank every case's target word under each candidate reduction, and under each :data:`RARITIES` setting on the
+    reduction packs ship (named ``<variant>-rarity<setting>``). Ranking is exhaustive: no shortlist stage.
 
     :param lexicon: Lexicon whose definitions are row-aligned with ``definitions``.
     :param definitions: Full-length unit vectors, one row per definition.
@@ -129,13 +139,20 @@ def evaluate(lexicon: Lexicon, definitions: Floats, queries: dict[str, Floats], 
         (share of targets in the lexicon; targets outside it count as misses).
     """
     ranker = TermRanker(lexicon)
+    rare = rareness([term.frequency for term in lexicon.terms])
     results = {}
     for name, (documents, query) in variants(definitions).items():
         reduced = documents(definitions)
-        results[name] = {
-            set_name: _metrics(ranker.ranks(query(queries[set_name]), reduced, [word for _, word in set_cases]))
-            for set_name, set_cases in cases.items()
-        }
+        biases: dict[str, Floats | None] = {name: None}
+        if name == PACK_VARIANT:
+            biases |= {f"{name}-rarity{rarity:+.2f}": rarity * RARITY_SCALE * rare for rarity in RARITIES}
+        for label, bias in biases.items():
+            results[label] = {
+                set_name: _metrics(
+                    ranker.ranks(query(queries[set_name]), reduced, [word for _, word in set_cases], bias)
+                )
+                for set_name, set_cases in cases.items()
+            }
     return results
 
 
@@ -148,11 +165,11 @@ def summary(results: Results) -> str:
     sets = next(iter(results.values()), {})
     lines = [
         "coverage: " + " · ".join(f"{name} {metrics['coverage']:.3f}" for name, metrics in sets.items()),
-        f"{'variant':20}" + "".join(f"{name + ' @1/@10/@100':>20}" for name in sets),
+        f"{'variant':30}" + "".join(f"{name + ' @1/@10/@100':>20}" for name in sets),
     ]
     for variant, by_set in results.items():
         cells = (f"{m['acc@1']:8.2f}{m['acc@10']:6.2f}{m['acc@100']:6.2f}" for m in by_set.values())
-        lines.append(f"{variant:20}" + "".join(cells))
+        lines.append(f"{variant:30}" + "".join(cells))
     return "\n".join(lines)
 
 

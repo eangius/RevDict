@@ -25,8 +25,9 @@ def command_line() -> argparse.Namespace:
     )
     parser.add_argument(
         "step",
-        help="pipeline step to run (cached outputs are reused); 'all' runs every step in order",
-        choices=(*STEPS, "all"),
+        help="pipeline step to run (cached outputs are reused); 'all' runs every step in order; 'install' copies "
+        "the built pack and model into the revdict data folder ($REVDICT_HOME, else the per-user one)",
+        choices=(*STEPS, "all", "install"),
     )
     parser.add_argument(
         "lang",
@@ -53,6 +54,7 @@ def main() -> None:
         "embed": build.embeddings,
         "eval": build.evaluate,
         "assemble": build.assemble,
+        "install": build.install,
     }
     for step in STEPS if args.step == "all" else (args.step,):
         if step != "eval" or build.config.eval is not None:  # languages without an eval set skip it
