@@ -1,0 +1,18 @@
+# ABOUT: Build-time tooling pkg, evaluate & releases language packs.
+# Never published; packs ship as GitHub Release assets, not via PyPI.
+# Build-only dependencies belong here, never in the root `revdict` package.
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "revdict-packs"
+version = "0.1.0.dev0"
+description = "Builds and evaluates revdict language packs."
+classifiers = [
+    "Private :: Do Not Upload"  # PyPI rejects these
+]
+dependencies = [
+    "revdict",
+]

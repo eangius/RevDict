@@ -1,0 +1,39 @@
+# ABOUT: published runtime library. Only code deps belong here.
+
+[build-system]
+requires = ["hatchling>=1.27"]  # 1.27: PEP 639 SPDX `license` field
+build-backend = "hatchling.build"
+
+[project]
+name = "revdict"
+version = "0.1.0.dev0"
+# TODO: the package build step will copy the root README.md + LICENSE.md in on the fly; add both fields back then.
+license = "MIT"
+requires-python = ">=3.11"
+authors = [{ name = "eangius" }]
+keywords = [
+    "reverse dictionary", "dictionary", "thesaurus", "spell checker", "multilingual"
+]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Natural Language :: English",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Text Processing :: Linguistic",
+    "Typing :: Typed",
+]
+dependencies = [
+    "numpy>=2.0",         # vector search, Levenshtein
+    "onnxruntime>=1.20",  # runs the embedding models
+    "tokenizers>=0.20",   # model tokenizer; pulls huggingface-hub transitively (under review)
+]
+
+[project.urls]
+Homepage = "https://github.com/eangius/RevDict"
+Documentation = "https://eangius.github.io/RevDict/"
+Issues = "https://github.com/eangius/RevDict/issues"
