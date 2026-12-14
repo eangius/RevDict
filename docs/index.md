@@ -6,12 +6,26 @@ Offline multilingual reverse dictionary: describe a concept, get the word.
 import revdict
 
 rd = revdict.Engine("en")
-for match in rd.reverse("a vast body of salt water").matches:
-    print(f"{match.score:.3f} {match.term}: {match.sense.definition}")
+print([match.term for match in rd.reverse("the smell of earth after rain", limit=3).matches])
 ```
+
+```text
+['petrichor', 'dew', 'Scotch mist']
+```
+
+revdict compares the meaning of your description with every definition in Wiktionary, using a small embedding
+model that runs locally on the CPU. No network or API key is needed once the data is installed.
 
 ```{toctree}
 :maxdepth: 2
 
+installation
+usage
 api
 ```
+
+## License
+
+The code is MIT licensed. Language packs are derived from [Wiktionary](https://www.wiktionary.org/) (via
+[kaikki.org](https://kaikki.org/)) and word frequencies from [wordfreq](https://github.com/rspeer/wordfreq);
+they are licensed CC BY-SA 4.0, and that attribution must travel with them.
