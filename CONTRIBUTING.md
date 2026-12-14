@@ -1,34 +1,39 @@
 # Contributing
 
-Everything runs from the repo root with [uv](https://docs.astral.sh/uv/). Python ≥ 3.11.
+Everything runs from the repo root with [uv](https://docs.astral.sh/uv/).
+
+
+## Project Setup
 
 ```sh
-uv sync --all-packages      # .venv with both projects (library + packs) and the dev tools
-uv run pre-commit install   # lint, format, type and lock checks on every commit
+uv sync --all-packages;      # .venv libs, data & dev tools.
+uv run pre-commit install;   # lint, format, type and lock checks on every commit
 ```
 
-The repo holds two projects in one uv workspace:
-
-| Project | Path | Published | Holds |
-|---|---|---|---|
-| `revdict` | `library/` | yes (git tag; not on PyPI yet) | the library, and the pack format (reader + writer) |
-| `revdict-packs` | `packs/` | never | the language-pack builder and its evaluation |
-
-`revdict-packs` depends on `revdict`, never the reverse. Runtime dependencies of `revdict` are deliberately
-few (numpy, onnxruntime, tokenizers); build-only dependencies go in `packs/pyproject.toml`.
-
-
-## Tests
+## Running Tests
 
 ```sh
+uv run pytest;                 # everything
 uv run pytest -m "not slow";   # fast unit tests
-uv run pytest;                 # + acceptance tests of a built pack (see below)
 ```
 
-Prefer short tests on random real data over mocks.
+
+## Building Docs
+
+The API docs site is built by [Sphinx](https://www.sphinx-doc.org/) from `docs/` and the library's reST
+docstrings, and deployed to GitHub Pages by `.github/workflows/docs.yml` on every push to `main` (pull requests
+only build it).
+
+```sh
+uv run --only-group docs sphinx-build -W --keep-going -b html docs docs/_build/html;   # open docs/_build/html/index.html
+```
+
+`-W` turns warnings into errors, including cross-references that don't resolve, so fix them rather than
+relaxing the flag. The API page lists whatever `revdict.__all__` exports; new public symbols appear there
+without editing `docs/`.
 
 
-## Building a language pack
+## Building Lang Packs
 
 A pack is built in four cached steps. Outputs go to `packs/build/<lang>/` (gitignored), so a re-run skips
 finished steps and an interrupted embedding run resumes where it stopped.
@@ -44,7 +49,11 @@ finished steps and an interrupted embedding run resumes where it stopped.
 uv run python -m revdict_packs all en --sample 5000;   # quick end-to-end run on a sample (minutes)
 uv run python -m revdict_packs all en;                 # full build (hours)
 uv run python -m revdict_packs eval en;                # a single step; missing earlier steps run first
+uv run python -m revdict_packs install en;             # copy the built pack + model where revdict.Engine finds them
 ```
+
+`install` (not part of `all`) writes to the revdict data folder: `$REVDICT_HOME` if set, else the per-user one
+(e.g. `~/Library/Application Support/revdict` on macOS). It stands in for downloading until packs are released.
 
 **Sample builds** (`--sample N`) keep N random terms (fixed seed) plus the language's `probes` and evaluation
 target words, in `packs/build/<lang>-sample<N>/`. Use them to try changes; scores on a sample are optimistic

@@ -15,6 +15,12 @@ lint = [
     "pre-commit>=4",
 ]
 dev = [{ include-group = "test" }, { include-group = "lint" }]
+docs = [  # API docs site; build command in CONTRIBUTING.md
+    "revdict",          # autodoc imports the installed library
+    "sphinx>=8.1",
+    "furo>=2024.8",     # theme
+    "myst-parser>=4",   # Markdown pages
+]
 
 [tool.uv.sources]  # inherited by every member
 revdict = { workspace = true }

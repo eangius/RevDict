@@ -2,18 +2,6 @@
 
 Offline multilingual reverse dictionary lookup. Describe a concept, get the best word.
 
-| Path | Contents |
-|---|---|
-| `library/` | `revdict` Python package |
-| `packs/` | Builder and evaluation for the downloadable language packs (not published) |
-| `docs/` | User documentation (GitHub Pages) |
-| `notebooks/` | Colab demo |
-| `design/` | Design notes |
-
-## Status
-
-Early development: the English language pack builds and evaluates, but the lookup API is not written yet.
-
 ## Getting Started
 
 1. Install from public source
@@ -21,4 +9,11 @@ Early development: the English language pack builds and evaluates, but the looku
     pip install "git+https://github.com/eangius/RevDict#subdirectory=library"
     ```
 
-The embedding model & language packs will download on first use (not implemented yet).
+2. Look up words by description
+    ```python
+    import revdict
+
+    dictionary = revdict.Engine("en")
+    for match in dictionary.reverse("a vast body of salt water").matches:
+        print(f"{match.score:.3f} @ [{match.term}]: {match.sense.definition}")
+    ```
