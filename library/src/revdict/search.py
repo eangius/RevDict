@@ -1,7 +1,6 @@
 """
-ABOUT: finds the definitions nearest a query vector, then score each term
-by its best-matching sense plus a word-rarity term. Model-free, so it is
-testable on random vectors.
+ABOUT: finds the definitions nearest a query vector, then scores each term by its best-matching sense plus a
+word-rarity term. Model-free, so it is testable on random vectors.
 """
 
 from collections.abc import Callable

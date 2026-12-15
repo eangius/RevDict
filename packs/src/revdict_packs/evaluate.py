@@ -52,7 +52,7 @@ EVAL_SETS: dict[str, Callable[[], Cases]] = {"hill2016": hill2016}  # name used 
 
 
 class TermRanker:
-    """Ranks terms by their best-matching definition (design §6.3: term score = max over its senses)."""
+    """Ranks terms by their best-matching definition, as the library scores them (without its shortlist)."""
 
     BATCH = 32  # queries per matrix product: bounds memory to BATCH x senses scores
 

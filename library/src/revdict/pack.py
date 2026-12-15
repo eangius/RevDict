@@ -24,7 +24,7 @@ import numpy.typing as npt
 from revdict.errors import PackError
 
 FORMAT_VERSION = 1
-DIMS = 512  # truncate + int8; chosen on the full English eval (CLAUDE.md, Pending decisions)
+DIMS = 512  # truncated, int8: English acc@10 within .01 of the full 1024-d float vectors
 PREFIX_DIMS = 64
 MANIFEST = "manifest.json"  # a pack's first-read file; its presence marks an installed pack
 

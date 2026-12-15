@@ -11,10 +11,10 @@ from revdict_packs import log
 from revdict_packs.build import Build, PackConfig
 
 STEPS = (
-    "lexicon",  # terms, definitions, senses & spellings
-    "embed",  # one full-length  vector per definition
+    "build_lexicon",  # terms, definitions, senses & spellings
+    "build_embeddings",  # one full-length vector per definition
     "eval",  # score candidate vector reductions on the language's eval set, if it has one
-    "assemble",  # reduce vectors & write the distributable pack
+    "build_pack",  # reduce vectors & write the distributable pack
 )
 
 
@@ -25,11 +25,11 @@ def command_line() -> argparse.Namespace:
     )
     parser.add_argument(
         "step",
-        help="pipeline step to run (cached outputs are reused); 'all' runs every step in order; 'install' copies "
-        "the built pack and model into the revdict data folder ($REVDICT_HOME, else the per-user one); 'release' "
-        "writes the full pack's release archive and updated registry into build/release (uploading is manual); "
-        "'quality' measures the built pack end to end (see revdict_packs.quality)",
-        choices=(*STEPS, "all", "install", "release", "quality"),
+        help="pipeline step to run (cached outputs are reused); 'build_all' runs every step in order; 'install' "
+        "copies the built pack and model into the revdict data folder ($REVDICT_HOME, else the per-user one); "
+        "'release' writes the full pack's release archive and updated registry into build/release (uploading is "
+        "manual); 'quality' measures the built pack end to end (see revdict_packs.quality)",
+        choices=("build_all", *STEPS, "install", "release", "quality"),
     )
     parser.add_argument(
         "lang",
@@ -52,16 +52,16 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")  # stderr
     build = Build(args.lang, args.sample)
     actions = {
-        "lexicon": build.lexicon,
-        "embed": build.embeddings,
+        "build_lexicon": build.lexicon,
+        "build_embeddings": build.embeddings,
         "eval": build.evaluate,
-        "assemble": build.assemble,
+        "build_pack": build.assemble,
         "install": build.install,
         "release": build.release,
         "quality": build.quality,
     }
     try:
-        for step in STEPS if args.step == "all" else (args.step,):
+        for step in STEPS if args.step == "build_all" else (args.step,):
             if step != "eval" or build.config.eval is not None:  # languages without an eval set skip it
                 actions[step]()
     except KeyboardInterrupt:

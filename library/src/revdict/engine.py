@@ -18,9 +18,9 @@ from revdict.spell import Speller
 
 ALLOWED_DIMS = (32, 64, 128, 256, 512)  # vector lengths the embedding model was trained to support
 DEFAULT_LANG = "en"  # the first language with a pack
-DEFAULT_RARITY = -0.25  # mild common-word preference: Hill human acc@10 .45 -> .48, gloss sets .41 -> .39 (CLAUDE.md)
+DEFAULT_RARITY = -0.25  # mild common-word preference; English acc@10: human descriptions .45 -> .48, glosses .41 -> .39
 QUERY_CACHE = 256  # embedded queries kept (~1 MB), so re-asking at other settings needs no model call
-OPERATORS = ("${", "-{", "&{")  # query syntax (design §8), not supported yet
+OPERATORS = ("${", "-{", "&{")  # planned query syntax: sub-query, exclusion, spelling pattern
 SPELL_LIMIT = 10  # suggestions per spelling check, unless a limit is given
 SPELL_HINTS = 5  # suggestions carried by TermNotFoundError
 
@@ -40,9 +40,12 @@ class Engine:
     The engine also works as a read-only mapping of its language's terms: ``"ocean" in rd``, ``rd["ocean"]``
     (an :class:`Entry`), ``len(rd)`` and ``for term in rd``.
 
-    The language pack loads on first use, and the embedding model on the first reverse lookup, downloading them
-    if missing (about 0.9 GB for English); both stay loaded until :meth:`close` or the engine is discarded.
-    Settings given here are defaults that each call can override. Not thread-safe.
+    A language's pack loads on its first lookup, and the embedding model on the first reverse lookup, the only kind
+    that needs it. Missing data downloads unless ``offline`` (see :doc:`installation`); it stays loaded until
+    :meth:`close`. Settings given here are defaults that each call can override. Not thread-safe.
+
+    Any lookup may also raise :class:`DownloadError` (missing data could not be downloaded),
+    :class:`NotInstalledError` (missing data while ``offline``) or :class:`PackError` (corrupt pack).
     """
 
     def __init__(
@@ -150,10 +153,6 @@ class Engine:
         :raises ValueError: If ``query`` is blank or a setting is out of range.
         :raises NotImplementedError: If ``query`` uses query syntax (``${…}``, ``-{…}``, ``&{…}``), not
             supported yet.
-        :raises NotInstalledError: If the engine is offline and the language pack or the embedding model is not
-            installed.
-        :raises DownloadError: If missing data could not be downloaded.
-        :raises PackError: If the pack is corrupt or was built for a different model.
         """
         dims, rarity, limit = self._settings(dims, rarity, limit)
         text = _normalized(query)
@@ -168,7 +167,7 @@ class Engine:
 
     def define(self, term: str, *, input_lang: str | None = None) -> Entry:
         """
-        Look up a term's dictionary entry. Needs no embedding model.
+        Look up a term's dictionary entry.
 
         :param term: A word or phrase; an inflected or variant spelling gives its base form's entry ("dogs" →
             "dog"). An exact-case match is preferred, then any case.
@@ -193,7 +192,7 @@ class Engine:
     ) -> list[SimilarGroup]:
         """
         Thesaurus: terms whose definitions are closest in meaning to each sense of ``term``. They are similar in
-        meaning, not guaranteed synonyms. Needs no embedding model.
+        meaning, not guaranteed synonyms.
 
         With ``output_lang`` different from ``input_lang``, the terms come from that language's pack: candidate
         translations (both packs must be installed). :meth:`translate` is the same method under that name.
@@ -217,9 +216,8 @@ class Engine:
         self, word: str, *, input_lang: str | None = None, max_distance: int = 2, limit: int = SPELL_LIMIT
     ) -> list[Suggestion]:
         """
-        Suggest known spellings close to ``word``, ignoring case: fewest edits first (insertions, deletions,
-        substitutions, swaps of adjacent letters), then most common. Catches misspelt words, not real words used
-        wrongly ("their" for "there"). Needs no embedding model.
+        Suggest known spellings close to ``word``, ignoring case: fewest edits first, then most common. Catches
+        misspelt words, not real words used wrongly ("their" for "there").
 
         :param word: The word to check.
         :param input_lang: Language of ``word``; ``None`` means the engine's ``input_lang``.

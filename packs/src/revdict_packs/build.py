@@ -64,7 +64,7 @@ class PackConfig:
     """Per-language build settings, kept as data in ``packs/langs/<lang>/pack.toml``.
 
     :param source: URL of the kaikki.org Wiktionary extract.
-    :param examples: Known answers for the acceptance tests; sample builds keep their words.
+    :param examples: Known answers for the acceptance tests (see :class:`Examples`).
     :param eval: Name of the evaluation set (one of :data:`EVAL_SETS`), or ``None`` if the language has none.
     :param gloss_language: Language whose words the definitions are glosses in (``"en"`` for non-English
         packs), which needs that language's full build: terms gain the senses whose translation tables list them
@@ -190,7 +190,7 @@ class Build:
 
         :returns: Read-only memory-mapped array of shape ``(definitions, model dims)``, row-aligned
             with :attr:`Lexicon.definitions`.
-        :raises ValueError: If a model file's sha256 mismatches.
+        :raises revdict.DownloadError: If the model download fails or mismatches its pinned sha256.
         """
         path = self.directory / "embeddings.npy"
         if not path.exists():
@@ -290,7 +290,7 @@ class Build:
 
     def install(self, data_dir: Path | None = None) -> Path:
         """Copy the built pack and the embedding model into a revdict data folder, where ``revdict.Engine`` finds
-        them. Stands in for downloading until packs are released. Assembles the pack first if missing.
+        them, to try a build before releasing it. Assembles the pack first if missing.
 
         :param data_dir: Target data folder; ``None`` resolves it as ``revdict.Engine`` does (``$REVDICT_HOME``,
             else the per-user data folder).
@@ -330,8 +330,8 @@ class Build:
         archive, tag = directory / Release.archive_name(self.lang, entry.version), Release.tag(self.lang, entry.version)
         log.info(
             "released %s (%.0f MB); publish the pack first, then the index:\n"
-            "  gh release create %s --prerelease --title %s --notes 'CC BY-SA 4.0, see ATTRIBUTION inside.' %s %s\n"
-            "  gh release upload %s %s --clobber   # first time: gh release create %s --prerelease <same file>",
+            "  gh release create %s --latest=false --title %s --notes 'CC BY-SA 4.0, see ATTRIBUTION inside.' %s %s\n"
+            "  gh release upload %s %s --clobber",
             archive,
             entry.size / 1e6,
             tag,
@@ -340,7 +340,6 @@ class Build:
             archive.with_name(f"{archive.name}.sha256"),
             INDEX_TAG,
             local,
-            INDEX_TAG,
         )
         return entry
 

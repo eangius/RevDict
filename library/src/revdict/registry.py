@@ -27,13 +27,13 @@ LICENSES = {  # pack licence id -> name and URI
 class Release:
     """One released pack version, as listed in the registry.
 
-    :param lang: Language code.
-    :param version: The language's pack version: one counter, bumped for any change of data or format.
-    :param format_version: Pack format version (:data:`revdict.pack.FORMAT_VERSION`) the archive holds.
-    :param model: Embedding model id the vectors were built with.
-    :param url: Download URL of the archive.
-    :param sha256: Digest of the archive.
-    :param size: Archive size in bytes.
+    :ivar lang: Language code.
+    :ivar version: The language's pack version: one counter, bumped for any change of data or format.
+    :ivar format_version: Pack format version (:data:`revdict.pack.FORMAT_VERSION`) the archive holds.
+    :ivar model: Embedding model id the vectors were built with.
+    :ivar url: Download URL of the archive.
+    :ivar sha256: Digest of the archive.
+    :ivar size: Archive size in bytes.
     """
 
     lang: str

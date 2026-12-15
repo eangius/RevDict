@@ -61,7 +61,8 @@ class Releases:
             [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 64])],
             [weights],
         )
-        files = {"onnx/model_int8.onnx": helper.make_model(graph).SerializeToString(), "tokenizer.json": b"{}"}
+        model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 14)], ir_version=7)  # as the real one
+        files = {"onnx/model_int8.onnx": model.SerializeToString(), "tokenizer.json": b"{}"}
         for name, data in files.items():
             (self.folder / "model" / name).parent.mkdir(parents=True, exist_ok=True)
             (self.folder / "model" / name).write_bytes(data)

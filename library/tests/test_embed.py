@@ -20,7 +20,8 @@ def test__externalized_model_computes_the_same(tmp_path: Path) -> None:
         [numpy_helper.from_array(weights, "w")],
     )
     inline = tmp_path / "inline.onnx"
-    onnx.save_model(helper.make_model(graph), inline)
+    # stamped like the real model (opset 14, IR 7), so the oldest supported onnxruntime loads it
+    onnx.save_model(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 14)], ir_version=7), inline)
 
     (tmp_path / "out").mkdir()
     externalize(inline, tmp_path / "out")

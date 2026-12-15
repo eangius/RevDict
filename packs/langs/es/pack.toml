@@ -1,9 +1,9 @@
-# Spanish pack: Spanish words with English definitions, from the kaikki.org extraction of English Wiktionary.
+# Spanish pack build settings; keys are documented in revdict_packs.build.PackConfig.
 source = "https://kaikki.org/dictionary/Spanish/kaikki.org-dictionary-Spanish.jsonl"
-gloss_language = "en"  # definitions are English glosses, anchored to the meaning of the English words they name
-version = 1  # pack version: bump for any released change of data or format; released archives are immutable
+gloss_language = "en"
+version = 1
 
-[examples]  # known answers, checked on built packs by packs/tests/test_acceptance.py (see revdict_packs.build.Examples)
+[examples]
 inflections = [["perros", "perro"], ["hablé", "hablar"]]
 misspellings = [["manana", "mañana"], ["biblioteka", "biblioteca"]]
 synonyms = [["feliz", "contento"]]

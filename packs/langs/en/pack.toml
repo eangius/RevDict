@@ -1,9 +1,9 @@
-# English pack: definitions come from the kaikki.org extraction of English Wiktionary.
+# English pack build settings; keys are documented in revdict_packs.build.PackConfig.
 source = "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl"
-eval = "hill2016"  # Hill et al. 2016 reverse-dictionary test sets
-version = 1  # pack version: bump for any released change of data or format; released archives are immutable
+eval = "hill2016"
+version = 1
 
-[examples]  # known answers, checked on built packs by packs/tests/test_acceptance.py (see revdict_packs.build.Examples)
+[examples]
 inflections = [["dogs", "dog"]]
 misspellings = [["tommorow", "tomorrow"], ["oecan", "ocean"]]
 synonyms = [["tomorrow", "morrow"]]

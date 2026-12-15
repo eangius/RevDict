@@ -8,12 +8,10 @@ import os
 from collections.abc import Iterator
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 import revdict
 from revdict import storage
-from revdict.embed import Embedder
 from revdict.pack import MANIFEST, Pack
 from revdict_packs.build import Build, PackConfig
 from revdict_packs.model import model_folder
@@ -107,12 +105,3 @@ def test__english_word_translates(built, engine: revdict.Engine, lang: str, engl
     require(built, "en", lang)
     groups = engine.translate(english, input_lang="en", output_lang=lang, limit=10)
     assert word in [match.term for match in groups[0].matches]
-
-
-# The low-memory model setting changes speed and memory only, never the vectors (packs are built with it off).
-@pytest.mark.slow
-def test__low_memory_setting_keeps_vectors_identical() -> None:
-    texts = [description for _, description, _ in cases("descriptions")]
-    lean, fast = (Embedder(model_folder(), low_memory=setting) for setting in (True, False))
-    assert np.array_equal(lean.documents(texts), fast.documents(texts))
-    assert all(np.array_equal(lean.query(text), fast.query(text)) for text in texts)

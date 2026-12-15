@@ -7,4 +7,4 @@ log = logging.getLogger(__name__)  # the one logger for all package output; conf
 
 PACKS_DIR = Path(__file__).resolve().parents[2]  # the `packs/` project root, holding `langs/` and `build/`
 BUILD_DIR = PACKS_DIR / "build"  # gitignored workspace: per-build outputs and the embedding cache
-DOWNLOADS_DIR = BUILD_DIR / "downloads"  # source data, model files and eval sets, shared by all builds
+DOWNLOADS_DIR = BUILD_DIR / "downloads"  # Wiktionary extracts and eval sets, shared by all builds

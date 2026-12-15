@@ -1,20 +1,18 @@
 # RevDict
 
-Offline multilingual reverse dictionary lookup. Describe a concept, get the best word.
-Read the [api-docs](https://eangius.github.io/RevDict/).
+[![ci](https://github.com/eangius/RevDict/actions/workflows/ci.yml/badge.svg)](https://github.com/eangius/RevDict/actions/workflows/ci.yml)
 
-## Getting Started
+Find the word on the tip of your tongue: an offline, multilingual reverse dictionary that is also a
+dictionary, thesaurus, translator and spell checker. Read the [documentation](https://eangius.github.io/RevDict/).
 
-1. Install from public source
-    ```bash
-    pip install "git+https://github.com/eangius/RevDict#subdirectory=library"
-    ```
+```bash
+pip install "git+https://github.com/eangius/RevDict#subdirectory=library"
+```
 
-2. Look up words by description
-    ```python
-    import revdict
+```python
+import revdict
 
-    dictionary = revdict.Engine(input_lang="en")
-    for lookup in dictionary.reverse(query="a vast body of salt water").matches:
-        print(f"{lookup.score:.3f} @ [{lookup.term}]: {lookup.sense.definition}")
-    ```
+rd = revdict.Engine("en")
+[match.term for match in rd.reverse("the smell of earth after rain", limit=3).matches]
+# ['petrichor', 'dew', 'Scotch mist']
+```

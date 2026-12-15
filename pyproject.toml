@@ -10,7 +10,7 @@ members = [
 [dependency-groups]
 test = [
     "pytest>=8",
-    "hypothesis>=6",
+    "hypothesis>=6.16",  # st.DrawFn
     "onnx>=1.17",   # builds tiny ONNX models in tests
 ]
 lint = [

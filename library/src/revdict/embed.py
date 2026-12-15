@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
-from tokenizers import Tokenizer
+from tokenizers import Tokenizer, Truncation
 
 from revdict.errors import NotInstalledError
 from revdict.pack import Floats
@@ -74,8 +74,9 @@ class Embedder:
         self._session = ort.InferenceSession(
             str(model_dir / MODEL_GRAPH), sess_options=options, providers=["CPUExecutionProvider"]
         )
-        self._tokenizer = Tokenizer.from_file(str(model_dir / MODEL_TOKENIZER))  # appends <|endoftext|>
-        self._tokenizer.enable_truncation(max_tokens)
+        tokenizer = Tokenizer.from_file(str(model_dir / MODEL_TOKENIZER))  # appends <|endoftext|>
+        tokenizer.truncation = Truncation(max_length=max_tokens)
+        self._tokenizer = tokenizer.compile()
         self._past = [i for i in self._session.get_inputs() if i.name.startswith("past_key_values.")]
 
     def documents(self, texts: Sequence[str]) -> Floats:
