@@ -28,7 +28,8 @@ class Match:
 
     :ivar term: The word or phrase.
     :ivar score: Relevance; higher is better. Cosine similarity of the best-matching sense, shifted by the
-        rarity setting. Comparable within one call, not across languages or settings.
+        rarity setting and, in reverse lookups, by how well its wording fits the description.
+        Comparable within one call, not across languages or settings.
     :ivar sense: The sense that matched best.
     """
 

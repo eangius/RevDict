@@ -1,6 +1,6 @@
 """
 ABOUT: finds the definitions nearest a query vector, then scores each term by its best-matching sense plus a
-word-rarity term. Model-free, so it is testable on random vectors.
+word-rarity term and, for the leading terms, an optional boost. Model-free, so it is testable on random vectors.
 """
 
 from collections.abc import Callable
@@ -10,8 +10,10 @@ import numpy as np
 import numpy.typing as npt
 
 from revdict.pack import Floats, Ints, Pack, truncate
+from revdict.wording import Boost
 
 SHORTLIST = 5_000  # definitions re-ranked (~10 MB scratch at 512 dims); 2k lost 1.3 pts acc@10 vs exhaustive, 5k 0.3
+BOOSTED = 300  # leading terms a boost re-ranks (more if the limit is higher): it reads text, so not the whole shortlist
 PREFIX_CHUNK = 32_768  # prefix rows widened to float32 at a time: ~8 MB scratch instead of a 2x float32 copy
 QUERY_BATCH = 16  # queries sharing one pass over the prefix: (queries x definitions) float32 scores, ~33 MB for English
 SAMPLE_STRIDE = 16  # every n-th prefix score estimates the shortlist cut-off, so only ~2x SHORTLIST are selected from
@@ -59,7 +61,16 @@ class Index:
         self._owner_starts = np.searchsorted(senses[:, 0], np.arange(len(self._vectors) + 1))
         self._rareness = rareness(pack.frequencies())
 
-    def search(self, query: Floats, *, dims: int, rarity: float, limit: int, min_score: float | None) -> list[Hit]:
+    def search(
+        self,
+        query: Floats,
+        *,
+        dims: int,
+        rarity: float,
+        limit: int,
+        min_score: float | None,
+        boost: Boost | None = None,
+    ) -> list[Hit]:
         """
         Two-stage search: shortlist definitions on the prefix, re-rank them at ``dims``, then keep each term's best.
 
@@ -68,12 +79,20 @@ class Index:
         :param rarity: -1 favours common words … 0 off … +1 favours rare words.
         :param limit: Maximum number of terms returned.
         :param min_score: Drop terms scoring below this, if given.
+        :param boost: Adds to the score of each sense of the :data:`BOOSTED` leading terms, which are then re-ranked.
         :returns: Terms by descending score (ties by term index).
         """
-        return self.search_many(query[None], dims=dims, rarity=rarity, limit=limit, min_score=min_score)[0]
+        return self.search_many(query[None], dims=dims, rarity=rarity, limit=limit, min_score=min_score, boost=boost)[0]
 
     def search_many(
-        self, queries: Floats, *, dims: int, rarity: float, limit: int, min_score: float | None
+        self,
+        queries: Floats,
+        *,
+        dims: int,
+        rarity: float,
+        limit: int,
+        min_score: float | None,
+        boost: Boost | None = None,
     ) -> list[list[Hit]]:
         """
         :meth:`search` for several queries, sharing each pass over the prefix (the memory-bound part) between
@@ -87,11 +106,18 @@ class Index:
         for start in range(0, len(queries), QUERY_BATCH):
             batch = queries[start : start + QUERY_BATCH]
             for query, prefix_scores in zip(batch, self._prefix_scores(truncate(batch, first)), strict=True):
-                results.append(self._rank(query, prefix_scores, dims, rarity, limit, min_score))
+                results.append(self._rank(query, prefix_scores, dims, rarity, limit, min_score, boost))
         return results
 
     def _rank(
-        self, query: Floats, prefix_scores: Floats, dims: int, rarity: float, limit: int, min_score: float | None
+        self,
+        query: Floats,
+        prefix_scores: Floats,
+        dims: int,
+        rarity: float,
+        limit: int,
+        min_score: float | None,
+        boost: Boost | None,
     ) -> list[Hit]:
         shortlist = np.sort(_top(prefix_scores, SHORTLIST))  # sorted rows read the memory map sequentially
         if dims > self._prefix_dims:
@@ -109,9 +135,12 @@ class Index:
         definitions = np.repeat(shortlist, counts)
         scores = np.repeat(similarity, counts) + rarity * RARITY_SCALE * self._rareness[owners]
 
-        by_term = np.lexsort((-scores, owners))  # each term's best sense first
-        best = by_term[np.r_[True, owners[by_term][1:] != owners[by_term][:-1]]]
-        ranked = best[np.argsort(-scores[best], kind="stable")]
+        ranked = _best_senses(owners, scores)
+        if boost is not None:
+            leading = np.isin(owners, owners[ranked[: max(limit, BOOSTED)]])  # all their senses: the best may change
+            owners, definitions = owners[leading], definitions[leading]
+            scores = scores[leading] + boost(owners, definitions)
+            ranked = _best_senses(owners, scores)
         if min_score is not None:
             ranked = ranked[scores[ranked] >= min_score]
         return [Hit(int(owners[i]), int(definitions[i]), float(scores[i])) for i in ranked[:limit]]
@@ -155,6 +184,13 @@ def _top(scores: Floats, k: int) -> Ints:
         if len(candidates) >= k:
             return candidates[np.argpartition(scores[candidates], len(candidates) - k)[len(candidates) - k :]]
     return np.argpartition(scores, len(scores) - k)[len(scores) - k :]
+
+
+def _best_senses(owners: Ints, scores: Floats) -> Ints:
+    """Positions of each term's highest-scoring sense, by descending score (ties by term index)."""
+    by_term = np.lexsort((-scores, owners))
+    best = by_term[np.r_[True, owners[by_term][1:] != owners[by_term][:-1]]]
+    return best[np.argsort(-scores[best], kind="stable")]
 
 
 def _ranges(starts: Ints, counts: Ints) -> Ints:

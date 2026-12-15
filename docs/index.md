@@ -10,7 +10,7 @@ rd = revdict.Engine("en")
 ```
 
 ```text
-['petrichor', 'dew', 'Scotch mist']
+['petrichor', 'Scotch mist', 'dew']
 ```
 
 The same engine is also a dictionary, thesaurus, translator and spell checker:

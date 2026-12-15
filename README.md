@@ -14,5 +14,5 @@ import revdict
 
 rd = revdict.Engine("en")
 [match.term for match in rd.reverse("the smell of earth after rain", limit=3).matches]
-# ['petrichor', 'dew', 'Scotch mist']
+# ['petrichor', 'Scotch mist', 'dew']
 ```

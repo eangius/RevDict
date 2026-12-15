@@ -15,6 +15,7 @@ from revdict.pack import MANIFEST, Floats, Pack, truncate
 from revdict.results import Entry, Match, Result, Sense, SimilarGroup, Suggestion
 from revdict.search import Hit, Index
 from revdict.spell import Speller
+from revdict.wording import Wording
 
 ALLOWED_DIMS = (32, 64, 128, 256, 512)  # vector lengths the embedding model was trained to support
 DEFAULT_LANG = "en"  # the first language with a pack
@@ -130,12 +131,15 @@ class Engine:
                 suggestions = self.spell(words, input_lang=lang, limit=SPELL_LIMIT if limit is None else limit)
                 return Result("spell", word=words, suggestions=tuple(suggestions))
         target = output_lang or self.output_lang or lang
-        return self.reverse(words, output_lang=target, dims=dims, rarity=rarity, min_score=min_score, limit=limit)
+        return self.reverse(
+            words, input_lang=lang, output_lang=target, dims=dims, rarity=rarity, min_score=min_score, limit=limit
+        )
 
     def reverse(
         self,
         query: str,
         *,
+        input_lang: str | None = None,
         output_lang: str | None = None,
         dims: int | None = None,
         rarity: float | None = None,
@@ -146,9 +150,15 @@ class Engine:
         Find the words that best match a description.
 
         Each word is scored by its closest definition, so a word with many meanings matches through whichever
-        one fits. The other arguments override the engine's settings for this call.
+        one fits. Definitions sharing words with the description score higher, as do words of the kind described
+        ("to …" → a verb; English descriptions only). The other arguments override the engine's settings for this
+        call.
 
         :param query: Description of the concept, in any language the model reads.
+        :param input_lang: Language of ``query``, used only to guess the kind of word described; ``None`` means the
+            engine's ``input_lang``.
+        :param output_lang: Language of the words returned; ``None`` means the engine's ``output_lang``, else
+            ``input_lang``.
         :returns: Matches by descending score.
         :raises ValueError: If ``query`` is blank or a setting is out of range.
         :raises NotImplementedError: If ``query`` uses query syntax (``${…}``, ``-{…}``, ``&{…}``), not
@@ -158,10 +168,15 @@ class Engine:
         text = _normalized(query)
         if any(operator in text for operator in OPERATORS):
             raise NotImplementedError("query syntax (${…}, -{…}, &{…}) is not supported yet")
-        language = self._language(output_lang or self.output_lang or self.input_lang)
-        min_score = self.min_score if min_score is None else min_score
+        lang = input_lang or self.input_lang
+        language = self._language(output_lang or self.output_lang or lang)
         hits = language.index.search(
-            self._embed_query(text), dims=dims, rarity=rarity, limit=limit, min_score=min_score
+            self._embed_query(text),
+            dims=dims,
+            rarity=rarity,
+            limit=limit,
+            min_score=self.min_score if min_score is None else min_score,
+            boost=language.wording.boost(text, lang),
         )
         return Result("reverse", matches=tuple(_match(language.pack, hit) for hit in hits))
 
@@ -367,6 +382,10 @@ class _Language:
     @cached_property
     def index(self) -> Index:
         return Index(self.pack)
+
+    @cached_property
+    def wording(self) -> Wording:
+        return Wording(self.pack)
 
     @cached_property
     def speller(self) -> Speller:

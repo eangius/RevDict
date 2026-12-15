@@ -70,3 +70,21 @@ def test__batched_search_equals_single_searches(tmp_path: Path, write_random_pac
         index = Index(pack)
         settings = {"dims": 256, "rarity": -0.25, "limit": 10, "min_score": None}
         assert index.search_many(queries, **settings) == [index.search(query, **settings) for query in queries]
+
+
+# A boost re-ranks terms by their best boosted sense, as scoring every sense by brute force does.
+@pytest.mark.parametrize("seed", range(3))
+def test__boost_reranks_by_best_boosted_sense(tmp_path: Path, write_random_pack, seed: int) -> None:
+    lexicon, vectors = write_random_pack(tmp_path, seed=seed)
+    bonus = np.random.default_rng(seed).uniform(-0.5, 0.5, (len(lexicon.terms), len(vectors))).astype(np.float32)
+
+    with Pack(tmp_path) as pack:
+        settings = {"dims": 512, "rarity": 0, "min_score": None}
+        boosted = Index(pack).search(vectors[seed], limit=5, boost=lambda t, d: bonus[t, d], **settings)
+        similarity = truncate(np.asarray(pack.vectors, np.float32), 512) @ truncate(vectors[seed], 512)
+
+    best = np.full(len(lexicon.terms), -np.inf)
+    for sense in lexicon.senses:
+        best[sense.term] = max(best[sense.term], similarity[sense.definition] + bonus[sense.term, sense.definition])
+    assert [hit.term for hit in boosted] == np.argsort(-best)[:5].tolist()
+    assert np.allclose([hit.score for hit in boosted], np.sort(best)[::-1][:5], atol=1e-5)

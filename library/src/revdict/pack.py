@@ -272,6 +272,29 @@ class Pack:
         ).fetchone()
         return text, gloss, pos, _split_tags(tags)
 
+    def senses_of(self, terms: Ints, definitions: Ints) -> dict[tuple[int, int], tuple[str, set[str]]]:
+        """
+        :param terms: Term indices.
+        :param definitions: Definition indices.
+        :returns: ``(term, definition)`` -> definition text and parts of speech, for every sense joining one of
+            ``terms`` to one of ``definitions``.
+        """
+        wanted = (",".join(map(str, np.unique(ids).tolist())) for ids in (terms, definitions))
+        senses: dict[tuple[int, int], tuple[str, set[str]]] = {}
+        for term, definition, text, pos in self.db.execute(
+            "SELECT s.term, s.definition, d.text, s.pos FROM senses s JOIN definitions d ON d.id = s.definition"
+            " WHERE s.term IN ({}) AND s.definition IN ({})".format(*wanted)  # integers; too many for parameters
+        ):
+            senses.setdefault((term, definition), (text, set()))[1].add(pos)
+        return senses
+
+    def sample_definitions(self, size: int) -> list[str]:
+        """:returns: About ``size`` definition texts (all, if fewer), evenly spaced, so always the same ones."""
+        count = self.manifest.counts["definitions"]
+        ids = range(0, count, max(count // size, 1))
+        wanted = ",".join(map(str, ids))
+        return [text for (text,) in self.db.execute(f"SELECT text FROM definitions WHERE id IN ({wanted})")]
+
     def verify(self) -> None:
         """:raises PackError: If any file's sha256 differs from the manifest's."""
         for name, expected in self.manifest.files.items():

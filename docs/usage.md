@@ -17,13 +17,16 @@ for match in rd.reverse("a vast body of salt water", limit=3).matches:
 ```
 
 ```text
-0.635  salt water (noun): Any water containing a significant amount of dissolved salt or salts.
-0.633  saline (noun): A salt spring; a place where salt water is collected in the earth.
-0.631  salt lake (noun): A landlocked body of water with a high concentration of salts and other dissolved minerals.
+0.698  salt lake (noun): A landlocked body of water with a high concentration of salts and other dissolved minerals.
+0.684  salt water (noun): Any water containing a significant amount of dissolved salt or salts.
+0.679  saline (noun): A salt spring; a place where salt water is collected in the earth.
 ```
 
 The first call loads the language pack and the embedding model (about a second); later calls take tens of
 milliseconds.
+
+Words rank by closeness in meaning first. Definitions that share words with the description get a small bonus, and
+when an English description tells the kind of word ("to …" → a verb, "a …" → a noun), other kinds lose a little.
 
 ## One call for everything
 
@@ -136,18 +139,18 @@ for rarity in (-1, 0.5):
 ```
 
 ```text
--1 ['word lover', 'book-reader', 'man', 'book lover']
-0.5 ['philologist', 'bibliophile', 'word lover', 'book-reader']
+-1 ['book-reader', 'book lover', 'word lover', 'bibliophile']
+0.5 ['bibliophile', 'book-reader', 'book lover', 'philologist']
 ```
 
 `min_score` returns however many words clear a bar, instead of a fixed `limit`:
 
 ```python
-[match.term for match in rd.reverse("a vast body of salt water", min_score=0.6).matches]
+[match.term for match in rd.reverse("a vast body of salt water", min_score=0.65).matches]
 ```
 
 ```text
-['salt water', 'saline', 'salt lake', 'body of water', 'seawater', 'sea', 'salt flat']
+['salt lake', 'salt water', 'saline', 'sea', 'World Ocean', 'mere', 'ocean', 'body of water']
 ```
 
 ## Errors and resources
