@@ -1,0 +1,97 @@
+# ABOUT: checks every PR & push to main: lint/types/lock, fast tests on every supported OS × Python, the
+# dependency floors & newest releases, and that the real model reproduces the packs' vectors on each OS. The
+# weekly run catches new upstream releases (runtime deps have no upper bounds) without any commit.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"  # Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:  # a newer push to the same branch supersedes a running check
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash  # one syntax on Windows too
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.11"  # mypy and ruff target the floor
+          enable-cache: true
+      - run: uv sync --locked --all-packages
+      - name: pre-commit (uv lock --check, ruff, ruff format, mypy)
+        run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.11", "3.12", "3.13", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+      - run: uv sync --locked --all-packages
+      - run: uv run --no-sync pytest -m "not slow"
+
+  # The real model on every OS: other CPUs may run other onnxruntime kernels than the pack build machine.
+  model:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - uses: actions/cache@v6  # the pinned model (~0.6 GB), downloaded by the model test on a miss
+        with:
+          path: packs/build/models
+          key: model-${{ runner.os }}-${{ hashFiles('library/src/revdict/embed.py') }}  # embed.py pins it
+      - run: uv sync --locked --all-packages
+      - run: uv run --no-sync pytest packs/tests/test_model.py -rP  # -rP prints how close the vectors are
+
+  # Lowest versions the pyproject files allow, so their lower bounds stay true; newest releases, so a
+  # breaking upstream release shows before users hit it.
+  bounds:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {resolution: lowest-direct, python: "3.11"}
+          - {resolution: highest, python: "3.14"}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+      - uses: actions/cache@v6  # the pinned model (~0.6 GB), downloaded by the model test on a miss
+        with:
+          path: packs/build/models
+          key: model-${{ runner.os }}-${{ hashFiles('library/src/revdict/embed.py') }}  # embed.py pins it
+      - run: uv sync --all-packages --upgrade --resolution ${{ matrix.resolution }}
+      - run: uv pip list | grep -iE "^(numpy|onnxruntime|tokenizers|wordfreq|pytest|hypothesis|onnx) "
+      - run: uv run --no-sync pytest -m "not slow"
+      - run: uv run --no-sync pytest packs/tests/test_model.py -rP  # -rP prints how close the vectors are
