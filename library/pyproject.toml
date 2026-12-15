@@ -6,7 +6,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "revdict"
-version = "0.1.0.dev0"
+version = "0.1.0"  # PyPI versions are permanent: bump before every release (see publish.yml)
+description = "Find the word on the tip of your tongue: an offline, multilingual reverse dictionary, thesaurus, translator and spell checker."
 license = "MIT"
 dynamic = ["readme", "license-files"]  # the root README.md + LICENSE.md, copied in by hatch_build.py
 requires-python = ">=3.11"
@@ -15,7 +16,7 @@ keywords = [
     "reverse dictionary", "dictionary", "thesaurus", "spell checker", "multilingual"
 ]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
     "Natural Language :: English",

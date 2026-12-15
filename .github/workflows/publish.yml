@@ -1,0 +1,50 @@
+# ABOUT: publishes the `revdict` package to PyPI when a GitHub release tagged `v<version>` is published.
+# Uploads via PyPI trusted publishing (pending publisher: this repo, this workflow, environment `pypi`), so no token
+# is stored. PyPI versions are permanent: a version can't be re-uploaded, even after deletion.
+name: publish
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.14"
+      - name: Release tag matches the package version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(uv run --no-project python -c \
+            "import tomllib; print(tomllib.load(open('library/pyproject.toml', 'rb'))['project']['version'])")
+          test "$TAG" = "v$version" || { echo "tag $TAG does not match library/pyproject.toml version $version"; exit 1; }
+      - run: uv sync --locked --all-packages
+      - run: uv run --no-sync pytest -m "not slow"
+      - run: uv build --package revdict --out-dir dist  # the library only; revdict-packs is never published
+      - run: uvx twine check --strict dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/revdict/
+    permissions:
+      id-token: write  # proves to PyPI that the upload comes from this workflow
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

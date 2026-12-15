@@ -6,7 +6,7 @@ Find the word on the tip of your tongue: an offline, multilingual reverse dictio
 dictionary, thesaurus, translator and spell checker. Read the [documentation](https://eangius.github.io/RevDict/).
 
 ```bash
-pip install "git+https://github.com/eangius/RevDict#subdirectory=library"
+pip install revdict
 ```
 
 ```python

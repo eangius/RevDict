@@ -32,6 +32,13 @@ uv run --only-group docs \
 
 
 
+## Publishing the Package
+Bump `version` in `library/pyproject.toml`, merge to `main`, then publish a GitHub release tagged `v<version>`:
+`.github/workflows/publish.yml` tests, builds and uploads it to [PyPI](https://pypi.org/project/revdict/).
+PyPI versions are permanent, so a version can't be re-uploaded.
+
+
+
 ## Packaging Languages
 Steps are cached in `packs/build/<lang>/`, so re-runs resume where they stopped:
 

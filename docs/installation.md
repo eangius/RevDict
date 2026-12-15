@@ -1,10 +1,9 @@
 # Installation
 
-Python 3.11 or newer. revdict is not on PyPI yet; install it from GitHub (the package lives in the repository's
-`library/` folder):
+Python 3.11 or newer:
 
 ```sh
-pip install "git+https://github.com/eangius/RevDict#subdirectory=library"
+pip install revdict
 ```
 
 ## Language data
