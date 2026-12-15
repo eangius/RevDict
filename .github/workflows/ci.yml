@@ -1,6 +1,7 @@
-# ABOUT: checks every PR & push to main: lint/types/lock, fast tests on every supported OS × Python, the
-# dependency floors & newest releases, and that the real model reproduces the packs' vectors on each OS. The
-# weekly run catches new upstream releases (runtime deps have no upper bounds) without any commit.
+# ABOUT: checks every PR & push to main: each OS on the newest Python with the locked versions, plus the floor
+# Python with the lowest versions the pyproject files allow. Middle Python versions add little: the code is plain
+# Python, so what breaks is the floor (newer syntax) or a new release. New releases are checked weekly instead
+# (runtime deps have no upper bounds), as they arrive without any commit.
 name: ci
 
 on:
@@ -24,6 +25,7 @@ defaults:
 
 jobs:
   lint:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -36,52 +38,18 @@ jobs:
         run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
 
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        python: ["3.11", "3.12", "3.13", "3.14"]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
-        with:
-          python-version: ${{ matrix.python }}
-          enable-cache: true
-      - run: uv sync --locked --all-packages
-      - run: uv run --no-sync pytest -m "not slow"
-
-  # The real model on every OS: other CPUs may run other onnxruntime kernels than the pack build machine.
-  model:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
-        with:
-          python-version: "3.13"
-          enable-cache: true
-      - uses: actions/cache@v6  # the pinned model (~0.6 GB), downloaded by the model test on a miss
-        with:
-          path: packs/build/models
-          key: model-${{ runner.os }}-${{ hashFiles('library/src/revdict/embed.py') }}  # embed.py pins it
-      - run: uv sync --locked --all-packages
-      - run: uv run --no-sync pytest packs/tests/test_model.py -rP  # -rP prints how close the vectors are
-
-  # Lowest versions the pyproject files allow, so their lower bounds stay true; newest releases, so a
-  # breaking upstream release shows before users hit it.
-  bounds:
+    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {resolution: lowest-direct, python: "3.11"}
-          - {resolution: highest, python: "3.14"}
-    runs-on: ubuntu-latest
-    steps:
+          - {os: ubuntu-latest, python: "3.14", versions: --locked}
+          - {os: macos-latest, python: "3.14", versions: --locked}
+          - {os: windows-latest, python: "3.14", versions: --locked}
+          - {os: ubuntu-latest, python: "3.11", versions: --upgrade --resolution lowest-direct}
+    name: test (${{ matrix.os }}, ${{ matrix.python }}, ${{ matrix.versions }})
+    runs-on: ${{ matrix.os }}
+    steps: &test-steps
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
         with:
@@ -91,7 +59,18 @@ jobs:
         with:
           path: packs/build/models
           key: model-${{ runner.os }}-${{ hashFiles('library/src/revdict/embed.py') }}  # embed.py pins it
-      - run: uv sync --all-packages --upgrade --resolution ${{ matrix.resolution }}
-      - run: uv pip list | grep -iE "^(numpy|onnxruntime|tokenizers|wordfreq|pytest|hypothesis|onnx) "
+      - run: uv sync --all-packages ${{ matrix.versions }}
+      - run: uv pip list | grep -iE "^(numpy|onnxruntime|tokenizers) "
       - run: uv run --no-sync pytest -m "not slow"
+      # The real model reproduces the packs' vectors: other CPUs or onnxruntime versions may compute others.
       - run: uv run --no-sync pytest packs/tests/test_model.py -rP  # -rP prints how close the vectors are
+
+  newest:  # weekly, or on a manual run: the newest releases the pyproject files allow
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    strategy:
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: "3.14", versions: --upgrade --resolution highest}
+    name: test (${{ matrix.os }}, ${{ matrix.python }}, ${{ matrix.versions }})
+    runs-on: ${{ matrix.os }}
+    steps: *test-steps

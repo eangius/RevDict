@@ -11,7 +11,6 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .hypothesis/
-.ipynb_checkpoints/
 CLAUDE.md
 
 # IDE / OS
@@ -25,7 +24,6 @@ CLAUDE.md
 
 # Model weights
 *.onnx
-*.gguf
 
 # github pages build
 /docs/_build/

@@ -26,6 +26,14 @@ docs = [  # API docs site; build command in CONTRIBUTING.md
     "myst-parser>=4",   # Markdown pages
 ]
 
+[tool.uv]  # lock only versions with wheels for every platform onnxruntime supports (tokenizers 1.0.0 had none for most)
+required-environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+]
+
 [tool.uv.sources]  # inherited by every member
 revdict = { workspace = true }
 

@@ -5,10 +5,11 @@ sides produce comparable vectors.
 
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import onnxruntime as ort
-from tokenizers import Tokenizer, Truncation
+from tokenizers import Tokenizer
 
 from revdict.errors import NotInstalledError
 from revdict.pack import Floats
@@ -74,9 +75,7 @@ class Embedder:
         self._session = ort.InferenceSession(
             str(model_dir / MODEL_GRAPH), sess_options=options, providers=["CPUExecutionProvider"]
         )
-        tokenizer = Tokenizer.from_file(str(model_dir / MODEL_TOKENIZER))  # appends <|endoftext|>
-        tokenizer.truncation = Truncation(max_length=max_tokens)
-        self._tokenizer = tokenizer.compile()
+        self._tokenizer = _tokenizer(model_dir / MODEL_TOKENIZER, max_tokens)
         self._past = [i for i in self._session.get_inputs() if i.name.startswith("past_key_values.")]
 
     def documents(self, texts: Sequence[str]) -> Floats:
@@ -109,3 +108,18 @@ class Embedder:
         }
         last = np.asarray(self._session.run(["last_hidden_state"], feeds)[0][0, -1], np.float32)  # final <|endoftext|>
         return (last / np.linalg.norm(last)).astype(np.float32)
+
+
+def _tokenizer(path: Path, max_tokens: int) -> Any:
+    """
+    :returns: The model's tokenizer, truncating to ``max_tokens`` and appending ``<|endoftext|>``, with an
+        ``encode(text).ids`` method. tokenizers 1.0 changed the API but not the ids (checked on the model's tokenizer).
+    """
+    tokenizer: Any = Tokenizer.from_file(str(path))  # Any: its API depends on the installed version
+    if not hasattr(tokenizer, "compile"):  # tokenizers < 1.0
+        tokenizer.enable_truncation(max_tokens)
+        return tokenizer
+    from tokenizers import Truncation  # type: ignore[attr-defined, unused-ignore]
+
+    tokenizer.truncation = Truncation(max_length=max_tokens)
+    return tokenizer.compile()
