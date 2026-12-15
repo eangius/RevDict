@@ -1,0 +1,11 @@
+# French pack: French words with English definitions, from the kaikki.org extraction of English Wiktionary.
+source = "https://kaikki.org/dictionary/French/kaikki.org-dictionary-French.jsonl"
+gloss_language = "en"  # definitions are English glosses, anchored to the meaning of the English words they name
+version = 1  # pack version: bump for any released change of data or format; released archives are immutable
+
+[examples]  # known answers, checked on built packs by packs/tests/test_acceptance.py (see revdict_packs.build.Examples)
+inflections = [["chiens", "chien"], ["heureuse", "heureux"]]
+misspellings = [["bibliothéque", "bibliothèque"], ["maizon", "maison"]]
+synonyms = [["demain", "lendemain"]]
+descriptions = [["personne qui aime les livres", "bibliophile"], ["the day after today", "demain"]]
+translations = [["dog", "chien"], ["tomorrow", "demain"], ["ocean", "océan"]]
