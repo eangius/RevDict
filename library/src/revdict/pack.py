@@ -14,6 +14,7 @@ import weakref
 from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import asdict, dataclass
+from functools import cached_property
 from pathlib import Path
 from types import TracebackType
 from typing import Self
@@ -158,7 +159,10 @@ def write_pack(
 
 
 class Pack:
-    """Read-only view of a pack on disk; vectors are memory-mapped, not loaded."""
+    """
+    Read-only view of a pack on disk. Vectors are memory-mapped on first use, not loaded, and unmapped on
+    :meth:`close`: Windows can't move or delete a folder while a file in it is mapped.
+    """
 
     def __init__(self, directory: Path, *, lang: str | None = None, model: str | None = None) -> None:
         """
@@ -175,10 +179,20 @@ class Pack:
         expected = (lang or actual[0], model or actual[1])
         if expected != actual:
             raise PackError(f"{directory}: pack is for {actual[0]!r} with model {actual[1]!r}; expected {expected}")
-        self.vectors: npt.NDArray[np.int8] = np.load(directory / _VECTORS, mmap_mode="r")
-        self.prefix: npt.NDArray[np.float16] = np.load(directory / _PREFIX, mmap_mode="r")
         self.db = _read_only(directory / _LEXICON)
         self._close_db = weakref.finalize(self, self.db.close)  # on garbage collection or exit, if not closed first
+
+    @cached_property
+    def vectors(self) -> npt.NDArray[np.int8]:
+        """int8 ``[definitions, dims]``, one row per definition."""
+        mapped: npt.NDArray[np.int8] = np.load(self.directory / _VECTORS, mmap_mode="r")
+        return mapped
+
+    @cached_property
+    def prefix(self) -> npt.NDArray[np.float16]:
+        """float16 ``[definitions, prefix dims]``, the shortlist stage of the two-stage search."""
+        mapped: npt.NDArray[np.float16] = np.load(self.directory / _PREFIX, mmap_mode="r")
+        return mapped
 
     def sense_index(self) -> Ints:
         """:returns: ``(definition, term)`` index pairs, one row per sense, in no particular order."""
@@ -265,8 +279,10 @@ class Pack:
                 raise PackError(f"{self.directory / name}: checksum mismatch")
 
     def close(self) -> None:
-        """Close the database; memory maps are released with the object."""
+        """Close the database and drop the memory maps (freed once no array derived from them remains)."""
         self._close_db()  # idempotent: runs the close only once
+        for mapped in ("vectors", "prefix"):
+            self.__dict__.pop(mapped, None)
 
     def __enter__(self) -> Self:
         return self
