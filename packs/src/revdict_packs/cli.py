@@ -27,8 +27,9 @@ def command_line() -> argparse.Namespace:
         "step",
         help="pipeline step to run (cached outputs are reused); 'all' runs every step in order; 'install' copies "
         "the built pack and model into the revdict data folder ($REVDICT_HOME, else the per-user one); 'release' "
-        "writes the full pack's release archive and updated registry into build/release (uploading is manual)",
-        choices=(*STEPS, "all", "install", "release"),
+        "writes the full pack's release archive and updated registry into build/release (uploading is manual); "
+        "'quality' measures the built pack end to end (see revdict_packs.quality)",
+        choices=(*STEPS, "all", "install", "release", "quality"),
     )
     parser.add_argument(
         "lang",
@@ -57,6 +58,7 @@ def main() -> None:
         "assemble": build.assemble,
         "install": build.install,
         "release": build.release,
+        "quality": build.quality,
     }
     try:
         for step in STEPS if args.step == "all" else (args.step,):

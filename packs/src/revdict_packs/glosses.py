@@ -44,7 +44,8 @@ def anchor(
     :param english: The English lexicon whose terms the glosses name.
     :param english_vectors: Its definition vectors (same model and length as ``vectors``).
     :returns: Unit vectors, each gloss naming an English term mixed equally with that term's first sense; and how
-        many were anchored.
+        many were anchored. Definitions that are English definitions themselves (from translation tables) are full
+        descriptions already, so they stay as they are.
     """
     term_index = {term.text: i for i, term in enumerate(english.terms)}
     first_sense: dict[int, int] = {}  # English term -> its first sense's definition
@@ -52,8 +53,11 @@ def anchor(
         first_sense.setdefault(sense.term, sense.definition)
 
     anchored = _unit(np.asarray(vectors, np.float32))
+    english_definitions = set(english.definitions)
     rows, sources = [], []
     for row, gloss in enumerate(lexicon.definitions):
+        if gloss in english_definitions:
+            continue
         named = (term_index.get(word) for word in gloss_words(gloss))
         if (term := next((t for t in named if t in first_sense), None)) is not None:
             rows.append(row)

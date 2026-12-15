@@ -56,6 +56,7 @@ uv run revdict-packs all en;                 # full build (hours)
 uv run revdict-packs eval en;                # a single step; missing earlier steps run first
 uv run revdict-packs install en;             # copy the built pack + model where revdict.Engine finds them
 uv run revdict-packs release en;             # package the full pack for a GitHub Release
+uv run revdict-packs quality es;             # end-to-end accuracy through revdict.Engine (needs the English build)
 ```
 
 `install` (not part of `all`) writes to the revdict data folder: `$REVDICT_HOME` if set, else the per-user one

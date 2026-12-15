@@ -43,3 +43,12 @@ def test__glosses_are_anchored_to_first_english_sense() -> None:
     assert count == 1
     assert np.allclose(anchored[0], unit(unit(vectors[0]) + unit(english_vectors[0])), atol=1e-3)
     assert np.allclose(anchored[1], unit(vectors[1]), atol=1e-6)
+
+
+# A definition that is itself an English definition (from a translation table) is not anchored.
+def test__english_definitions_are_not_anchored() -> None:
+    english = Lexicon(terms=[Term("sea", 1e-5)], definitions=["salt water"], senses=[Sense(0, 0, "noun")], spellings=[])
+    lexicon = Lexicon(terms=[Term("mar", 1e-5)], definitions=["salt water"], senses=[Sense(0, 0, "noun")], spellings=[])
+    vectors = np.random.default_rng(0).normal(size=(1, 8)).astype(np.float32)
+    anchored, count = anchor(lexicon, vectors, english, np.ones((1, 8), np.float16))
+    assert count == 0 and np.allclose(anchored[0], vectors[0] / np.linalg.norm(vectors[0]))

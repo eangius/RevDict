@@ -7,7 +7,7 @@ first time you use a language.
 ## Requirements
 
 - Python 3.11 or newer.
-- For English: about 1.1 GB of disk (Spanish or French add about 75 MB each), and 1 GB of RAM in use (about 1.4 GB briefly, while the model installs).
+- For English: about 1.1 GB of disk (Spanish or French add about 120 MB each), and 1 GB of RAM in use (about 1.4 GB briefly, while the model installs).
   No GPU needed.
 - Network access the first time you use a language; none after that.
 
@@ -34,8 +34,8 @@ The first lookup in a language downloads what is missing, then works offline:
 |---|---|---|---|
 | Embedding model, once | 625 MB | 625 MB | [Qwen3-Embedding-0.6B](https://huggingface.co/onnx-community/Qwen3-Embedding-0.6B-ONNX) at a pinned revision |
 | English pack (`en`) | 324 MB | 432 MB | [GitHub Releases](https://github.com/eangius/RevDict/releases) |
-| Spanish pack (`es`) | 57 MB | 76 MB | [GitHub Releases](https://github.com/eangius/RevDict/releases) |
-| French pack (`fr`) | 53 MB | 70 MB | [GitHub Releases](https://github.com/eangius/RevDict/releases) |
+| Spanish pack (`es`) | 94 MB | 122 MB | [GitHub Releases](https://github.com/eangius/RevDict/releases) |
+| French pack (`fr`) | 91 MB | 116 MB | [GitHub Releases](https://github.com/eangius/RevDict/releases) |
 
 Every file is checked against a pinned checksum; nothing is installed unless the whole download succeeds.
 

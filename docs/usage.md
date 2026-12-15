@@ -131,7 +131,8 @@ senses ("run" has 117) takes most of a second; `sense=0` asks for one sense only
 
 An engine looks words up in its `input_lang` and returns words in the same language, unless `output_lang` says
 otherwise; both can also be given per call. Packs exist for English (`en`), Spanish (`es`) and French (`fr`). Their
-definitions are always in English, but descriptions can be written in any language the model reads:
+definitions are always in English: a Spanish or French word has its Wiktionary translation glosses plus the full
+English definitions of the senses it translates. Descriptions can be written in any language the model reads:
 
 ```python
 es = revdict.Engine("es")
@@ -139,7 +140,7 @@ es = revdict.Engine("es")
 ```
 
 ```text
-['lector', 'bibliófilo', 'suscriptor', 'matado', 'estudiante']
+['lector', 'bibliófilo', 'abonado', 'suscriptor', 'aficionado']
 ```
 
 With an `output_lang` different from the input language, similar words become candidate translations.
@@ -150,7 +151,7 @@ With an `output_lang` different from the input language, similar words become ca
 ```
 
 ```text
-['biblioteca', 'escuela', 'grupo escolar', 'biblioteca digital', 'facultad']
+['biblioteca', 'escuela', 'colegio', 'ateneo', 'grupo escolar']
 ```
 
 Each language a call touches downloads its own pack on first use.

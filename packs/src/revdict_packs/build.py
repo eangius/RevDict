@@ -7,6 +7,7 @@ A sample build (random terms plus anchor words) exercises the whole pipeline in 
 import json
 import random
 import shutil
+import tempfile
 import tomllib
 from dataclasses import dataclass
 from importlib.metadata import version
@@ -17,7 +18,7 @@ import numpy as np
 import numpy.typing as npt
 
 from revdict import installer, storage
-from revdict.embed import MODEL_ID, MODEL_SLUG, Embedder
+from revdict.embed import MODEL_DIMS, MODEL_ID, MODEL_SLUG, Embedder
 from revdict.pack import MANIFEST, Lexicon, Manifest, Sense, write_pack
 from revdict.registry import INDEX_TAG, Index, Release, write_archive
 from revdict_packs import BUILD_DIR, DOWNLOADS_DIR, PACKS_DIR, log
@@ -27,6 +28,8 @@ from revdict_packs.files import atomic, fetch
 from revdict_packs.glosses import anchor
 from revdict_packs.lexicon import build_lexicon, read_entries
 from revdict_packs.model import model_folder
+from revdict_packs.quality import HeldOut, Metrics, hold_out, measure, read_misspellings, table, without
+from revdict_packs.translations import Translation, add_translations, read_translations
 
 Pair = tuple[str, str]
 
@@ -64,8 +67,9 @@ class PackConfig:
     :param examples: Known answers for the acceptance tests; sample builds keep their words.
     :param eval: Name of the evaluation set (one of :data:`EVAL_SETS`), or ``None`` if the language has none.
     :param gloss_language: Language whose words the definitions are glosses in (``"en"`` for non-English
-        packs): glosses naming one of its terms are anchored to that term's meaning (see :mod:`.glosses`), which
-        needs that language's full build. ``None`` when definitions are full descriptions.
+        packs), which needs that language's full build: terms gain the senses whose translation tables list them
+        (see :mod:`.translations`), and glosses naming one of its terms are anchored to that term's meaning (see
+        :mod:`.glosses`). ``None`` when definitions are full descriptions.
     :param version: Version of the released pack: one counter, bumped for any released change of data or format.
     """
 
@@ -142,14 +146,19 @@ class Build:
             lexicon = _sample(full.lexicon(), self.sample, anchors)
             sources = full.sources()
         else:
-            url = self.config.source
-            source = DOWNLOADS_DIR / url.rsplit("/", 1)[-1]
-            digest = fetch(url, source)
+            source, digest = self.download()
             lexicon = build_lexicon(read_entries(source), self.lang)
             sources = {
-                "wiktionary": f"{url} sha256:{digest}",
+                "wiktionary": f"{self.config.source} sha256:{digest}",
                 "wordfreq": f"wordfreq {version('wordfreq')}",
             }
+            if self.config.gloss_language is not None:
+                english = Build(self.config.gloss_language)
+                english_source, english_digest = english.download()
+                translations = read_translations(english_source, self.lang)
+                lexicon, added = add_translations(lexicon, english.lexicon(), translations)
+                sources["translations"] = f"{english.config.source} sha256:{english_digest}"
+                log.info("translation tables: %s senses added", f"{added:,}")
         with atomic(self.directory / "sources.json") as partial:  # before the lexicon, whose presence marks done
             partial.write_text(json.dumps(sources, indent=2) + "\n")
         with atomic(path) as partial:
@@ -159,6 +168,11 @@ class Build:
             *(f"{len(rows):,}" for rows in (lexicon.terms, lexicon.definitions, lexicon.senses, lexicon.spellings)),
         )
         return lexicon
+
+    def download(self) -> tuple[Path, str]:
+        """:returns: The language's Wiktionary extract, downloaded if missing, and its sha256."""
+        source = DOWNLOADS_DIR / self.config.source.rsplit("/", 1)[-1]
+        return source, fetch(self.config.source, source)
 
     def sources(self) -> dict[str, str]:
         """Provenance of the lexicon's inputs, for the pack manifest.
@@ -180,9 +194,18 @@ class Build:
         """
         path = self.directory / "embeddings.npy"
         if not path.exists():
-            cache = BUILD_DIR / "cache" / MODEL_SLUG
+            texts = self.lexicon().definitions
+            donor = Build(self.config.gloss_language) if self.config.gloss_language else None
+            known = {text: row for row, text in enumerate(donor.lexicon().definitions)} if donor else {}
+            own = [text for text in texts if text not in known]  # identical texts embed identically: reuse them
             embedder = Embedder(model_folder(), low_memory=False)  # same vectors as the default, faster
-            vectors = embed_all(self.lexicon().definitions, embedder.documents, cache)
+            computed = embed_all(own, embedder.documents, BUILD_DIR / "cache" / MODEL_SLUG)
+            vectors = np.empty((len(texts), MODEL_DIMS), np.float16)
+            reused = [row for row, text in enumerate(texts) if text in known]
+            if donor is not None and reused:
+                vectors[reused] = donor.embeddings()[[known[texts[row]] for row in reused]]
+            vectors[[row for row, text in enumerate(texts) if text not in known]] = computed.reshape(-1, MODEL_DIMS)
+            log.info("embeddings: %s reused, %s computed", f"{len(reused):,}", f"{len(own):,}")
             with atomic(path) as partial:
                 np.save(partial, vectors)
         mapped: npt.NDArray[np.float16] = np.load(path, mmap_mode="r")
@@ -203,6 +226,37 @@ class Build:
         results = evaluate(self.lexicon(), self.vectors(), queries, cases)
         (self.directory / "eval.json").write_text(json.dumps(results, indent=2) + "\n")
         log.info("eval:\n%s", summary(results))  # one record, so the table's columns stay aligned
+        return results
+
+    def quality(self) -> dict[str, Metrics]:
+        """Measure the pack end to end through ``revdict.Engine`` (see :mod:`.quality`), against the English
+        build: descriptions and translation tables are English. Always recomputed; writes ``quality.json`` and
+        logs a table. Builds missing steps first, of this language and of English.
+
+        :returns: Metrics by task.
+        """
+        english = Build("en", self.sample)
+        lexicon = self.lexicon()
+        terms = {term.text for term in lexicon.terms}
+        misspellings = list(read_misspellings(self.download()[0]))
+        translations: list[Translation] = []
+        held_out: HeldOut = {}
+        with tempfile.TemporaryDirectory() as folder:
+            held_out_pack = None
+            if self.lang != english.lang:
+                translations = list(read_translations(english.download()[0], self.lang))
+                held_out = hold_out(translations, english.lexicon(), terms)
+                held_out_pack = Path(folder) / "pack"
+                kept = without(lexicon, english.lexicon(), held_out)
+                write_pack(held_out_pack, kept, self.vectors(), lang=self.lang, model=MODEL_ID, sources=self.sources())
+            packs = {"en": english._assembled(), self.lang: self._assembled()}
+            cases = EVAL_SETS["hill2016"]()
+            results = measure(
+                self.lang, packs, model_folder(), terms, cases, translations, misspellings, held_out, held_out_pack
+            )
+        with atomic(self.directory / "quality.json") as partial:
+            partial.write_text(json.dumps(results, indent=2) + "\n")
+        log.info("quality:\n%s", table({self.lang: results}))
         return results
 
     def assemble(self) -> Manifest:
