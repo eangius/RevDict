@@ -12,6 +12,7 @@ __pycache__/
 .ruff_cache/
 .hypothesis/
 .ipynb_checkpoints/
+CLAUDE.md
 
 # IDE / OS
 .idea/
