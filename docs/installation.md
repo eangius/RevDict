@@ -1,14 +1,15 @@
 # Installation
 
 revdict has two parts: the Python package (code only; it depends on numpy, onnxruntime and tokenizers) and its
-data: an embedding model plus one pack per language. A lookup needs both.
+data: an embedding model shared by all languages, plus one pack per language. The data downloads by itself the
+first time you use a language.
 
 ## Requirements
 
-- Python 3.11 or newer, on Linux, macOS or Windows.
-- Disk: ~0.6 GB for the embedding model, shared by all languages, plus ~430 MB for the English pack.
-- Memory: about 1.4 GB of RAM with the English pack and the model loaded (measured on macOS).
-- A CPU is enough; no GPU is used.
+- Python 3.11 or newer.
+- For English: about 1.1 GB of disk (Spanish or French add about 75 MB each), and 1 GB of RAM in use (about 1.4 GB briefly, while the model installs).
+  No GPU needed.
+- Network access the first time you use a language; none after that.
 
 ## Install the package
 
@@ -18,68 +19,47 @@ revdict is not on PyPI yet. Install it from GitHub:
 pip install "git+https://github.com/eangius/RevDict#subdirectory=library"
 ```
 
-or add it to a [uv](https://docs.astral.sh/uv/) project:
-
-```sh
-uv add "git+https://github.com/eangius/RevDict#subdirectory=library"
-```
-
 The `#subdirectory=library` part is required: the package lives in the `library/` folder of the repository.
 
-## Install language data
+## Language data
 
 ```{note}
-Automatic downloads are not available yet. Until language packs are released, build them from the
-repository as below.
+Language packs are not released yet, so downloads fail with {class}`revdict.DownloadError` for now. Until
+then, build a pack yourself (see *Build your own packs* below).
 ```
 
-Clone the repository and build a pack. Each build step caches its output, so an interrupted run resumes
-where it stopped.
+The first lookup in a language downloads what is missing, then works offline:
 
-```sh
-git clone https://github.com/eangius/RevDict && cd RevDict
-uv sync --all-packages
+| Data | Download | On disk | Source |
+|---|---|---|---|
+| Embedding model, once | 625 MB | 625 MB | [Qwen3-Embedding-0.6B](https://huggingface.co/onnx-community/Qwen3-Embedding-0.6B-ONNX) at a pinned revision |
+| English pack (`en`) | 324 MB | 432 MB | [GitHub Releases](https://github.com/eangius/RevDict/releases) |
+| Spanish pack (`es`) | 57 MB | 76 MB | [GitHub Releases](https://github.com/eangius/RevDict/releases) |
+| French pack (`fr`) | 53 MB | 70 MB | [GitHub Releases](https://github.com/eangius/RevDict/releases) |
 
-uv run python -m revdict_packs install en --sample 5000   # quick: 5,000 random words
-uv run python -m revdict_packs install en                 # full: every English word
-```
+Every file is checked against a pinned checksum; nothing is installed unless the whole download succeeds.
 
-| Build | Time | Notes |
-|---|---|---|
-| `--sample 5000` | minutes | To try revdict out; most words are missing. Still downloads the 3.2 GB Wiktionary extract. |
-| full | ~2.6 h | Measured on an Apple M3 Pro (12 cores); needs ~6.5 GB of disk while building. |
-
-`install` copies the pack and the embedding model into the data folder below, where revdict finds them.
+To download ahead of time (e.g. in a container image), or to update a pack to its newest release, run
+`revdict download en` or {func}`revdict.download`; an engine never updates a pack by itself.
+`offline=True` forbids downloads: missing data then raises {class}`revdict.NotInstalledError`.
 
 ## Where data is kept
 
-revdict looks for its data in the first of these that is set:
+revdict keeps its data in the first of these that is set:
 
 1. The `data_dir` argument: `revdict.Engine("en", data_dir="/path/to/data")`.
 2. The `REVDICT_HOME` environment variable.
-3. The per-user data folder:
+3. A `revdict` folder in your user's application-data directory, e.g. `~/Library/Application Support/revdict`
+   on macOS, `~/.local/share/revdict` on Linux, `%LOCALAPPDATA%\revdict` on Windows.
 
-| Platform | Folder |
-|---|---|
-| Linux | `$XDG_DATA_HOME/revdict`, else `~/.local/share/revdict` |
-| macOS | `~/Library/Application Support/revdict` |
-| Windows | `%LOCALAPPDATA%\revdict` |
-
-To uninstall, delete that folder and run `pip uninstall revdict`.
-
-## Check the install
-
-```python
-import revdict
-
-print(revdict.__version__)
-print(revdict.Engine("en").reverse("the smell of earth after rain", limit=1).matches[0].term)
+```sh
+revdict list          # installed languages
+revdict remove en     # delete a pack; the model is kept
 ```
 
-```text
-0.1.0.dev0
-petrichor
-```
+To uninstall everything, delete that folder and run `pip uninstall revdict`.
 
-If the data is missing, this raises {class}`revdict.NotInstalledError`, whose message names the folder it
-looked in.
+## Build your own packs
+
+See [CONTRIBUTING.md](https://github.com/eangius/RevDict/blob/main/CONTRIBUTING.md#building-lang-packs): a sample
+English pack builds in minutes, the full one in about 2.6 hours on a laptop CPU.

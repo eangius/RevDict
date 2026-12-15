@@ -1,4 +1,4 @@
-"""Build-time tooling that builds and evaluates revdict language packs (see ``python -m revdict_packs --help``)."""
+"""Build-time tooling that builds and evaluates revdict language packs (see ``revdict-packs --help``)."""
 
 import logging
 from pathlib import Path

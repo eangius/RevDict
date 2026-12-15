@@ -28,3 +28,7 @@ __pycache__/
 
 # github pages build
 /docs/_build/
+
+# Build-time copies of the root README.md + LICENSE.md (library/hatch_build.py)
+/library/README.md
+/library/LICENSE.md

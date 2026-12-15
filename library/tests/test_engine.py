@@ -24,9 +24,9 @@ def test__unusable_queries_are_rejected_before_loading_anything(tmp_path: Path, 
         revdict.Engine(data_dir=tmp_path).reverse(query)
 
 
-# Missing pack or model raises NotInstalledError saying which and where.
-def test__missing_data_names_what_and_where(tmp_path: Path, write_random_pack) -> None:
-    with revdict.Engine("xx", data_dir=tmp_path) as rd:
+# Offline, a missing pack or model raises NotInstalledError saying which and where.
+def test__missing_data_offline_names_what_and_where(tmp_path: Path, write_random_pack) -> None:
+    with revdict.Engine("xx", data_dir=tmp_path, offline=True) as rd:
         with pytest.raises(revdict.NotInstalledError) as missing_pack:
             rd.reverse("a dog")
         assert (missing_pack.value.lang, missing_pack.value.path) == ("xx", storage.pack_dir(tmp_path, "xx"))
@@ -56,7 +56,7 @@ def test__data_folder_precedence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 # An engine used without `with` or close() releases its packs silently when discarded.
 def test__unclosed_engine_cleans_up_without_warnings(tmp_path: Path, write_random_pack) -> None:
     write_random_pack(storage.pack_dir(tmp_path, "xx"))
-    rd = revdict.Engine("xx", data_dir=tmp_path)
+    rd = revdict.Engine("xx", data_dir=tmp_path, offline=True)
     with pytest.raises(revdict.NotInstalledError):  # the pack loads before the missing model is noticed
         rd.reverse("a dog")
     with warnings.catch_warnings(record=True) as caught:

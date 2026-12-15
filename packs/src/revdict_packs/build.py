@@ -16,14 +16,44 @@ from typing import Self
 import numpy as np
 import numpy.typing as npt
 
-from revdict import storage
-from revdict.embed import MODEL_FILES, MODEL_ID, MODEL_REPO, MODEL_REVISION, MODEL_SLUG, Embedder
-from revdict.pack import Lexicon, Manifest, Sense, write_pack
+from revdict import installer, storage
+from revdict.embed import MODEL_ID, MODEL_SLUG, Embedder
+from revdict.pack import MANIFEST, Lexicon, Manifest, Sense, write_pack
+from revdict.registry import INDEX_TAG, Index, Release, write_archive
 from revdict_packs import BUILD_DIR, DOWNLOADS_DIR, PACKS_DIR, log
 from revdict_packs.embeddings import embed_all
 from revdict_packs.evaluate import EVAL_SETS, Cases, Results, evaluate, summary
 from revdict_packs.files import atomic, fetch
+from revdict_packs.glosses import anchor
 from revdict_packs.lexicon import build_lexicon, read_entries
+from revdict_packs.model import model_folder
+
+Pair = tuple[str, str]
+
+
+@dataclass(frozen=True)
+class Examples:
+    """Known answers the acceptance tests (``packs/tests/test_acceptance.py``) check on a built pack, from the
+    ``[examples]`` table of ``pack.toml``. Sample builds keep the words they need.
+
+    :param inflections: ``(spelling, base term)``: the spelling's entry is, or names, the base term.
+    :param misspellings: ``(misspelling, word)``: the misspelling is unknown and its first suggestion is the word.
+    :param synonyms: ``(term, word)``: the word is among the 10 most similar to the term's first sense.
+    :param descriptions: ``(description, word)``: a reverse lookup of the description has the word in its top 10.
+    :param translations: ``(English term, word)``: the word is among the 10 of this language most similar to the
+        English term's first sense. The English term must be one of English's example words.
+    """
+
+    inflections: tuple[Pair, ...] = ()
+    misspellings: tuple[Pair, ...] = ()
+    synonyms: tuple[Pair, ...] = ()
+    descriptions: tuple[Pair, ...] = ()
+    translations: tuple[Pair, ...] = ()
+
+    def words(self) -> set[str]:
+        """:returns: The terms of this language the examples need in a pack."""
+        answers = (*self.inflections, *self.misspellings, *self.descriptions, *self.translations)
+        return {word for _, word in answers} | {word for pair in self.synonyms for word in pair}
 
 
 @dataclass(frozen=True)
@@ -31,13 +61,19 @@ class PackConfig:
     """Per-language build settings, kept as data in ``packs/langs/<lang>/pack.toml``.
 
     :param source: URL of the kaikki.org Wiktionary extract.
-    :param probes: Words every sample build keeps, so the language's acceptance tests can find them.
+    :param examples: Known answers for the acceptance tests; sample builds keep their words.
     :param eval: Name of the evaluation set (one of :data:`EVAL_SETS`), or ``None`` if the language has none.
+    :param gloss_language: Language whose words the definitions are glosses in (``"en"`` for non-English
+        packs): glosses naming one of its terms are anchored to that term's meaning (see :mod:`.glosses`), which
+        needs that language's full build. ``None`` when definitions are full descriptions.
+    :param version: Version of the released pack: one counter, bumped for any released change of data or format.
     """
 
     source: str
-    probes: tuple[str, ...] = ()
+    examples: Examples = Examples()
     eval: str | None = None
+    gloss_language: str | None = None
+    version: int = 1
 
     @staticmethod
     def languages() -> tuple[str, ...]:
@@ -55,7 +91,13 @@ class PackConfig:
         :raises ValueError: If ``eval`` names an unknown evaluation set.
         """
         data = tomllib.loads((PACKS_DIR / "langs" / lang / "pack.toml").read_text())
-        config = cls(source=data["source"], probes=tuple(data.get("probes", ())), eval=data.get("eval"))
+        config = cls(
+            source=data["source"],
+            examples=Examples(**{kind: tuple(map(tuple, pairs)) for kind, pairs in data.get("examples", {}).items()}),
+            eval=data.get("eval"),
+            gloss_language=data.get("gloss_language"),
+            version=data.get("version", 1),
+        )
         if config.eval is not None and config.eval not in EVAL_SETS:
             raise ValueError(f"{lang}: unknown eval set {config.eval!r}, expected one of {sorted(EVAL_SETS)}")
         return config
@@ -72,7 +114,7 @@ class Build:
     def __init__(self, lang: str, sample: int | None = None) -> None:
         """
         :param lang: Language code; its config must exist at ``packs/langs/<lang>/pack.toml``.
-        :param sample: Number of random terms to keep, plus the config's probes and evaluation
+        :param sample: Number of random terms to keep, plus the config's example words and evaluation
             target words; ``None`` or ``0`` builds the full language.
         :raises FileNotFoundError: If the language has no ``pack.toml``.
         :raises ValueError: If the config names an unknown evaluation set.
@@ -96,7 +138,7 @@ class Build:
             return Lexicon.load(path)
         if self.sample:
             full = Build(self.lang)
-            anchors = {*self.config.probes, *self._eval_targets()}
+            anchors = self.config.examples.words() | self._eval_targets()
             lexicon = _sample(full.lexicon(), self.sample, anchors)
             sources = full.sources()
         else:
@@ -139,7 +181,8 @@ class Build:
         path = self.directory / "embeddings.npy"
         if not path.exists():
             cache = BUILD_DIR / "cache" / MODEL_SLUG
-            vectors = embed_all(self.lexicon().definitions, Embedder(_model()).documents, cache)
+            embedder = Embedder(model_folder(), low_memory=False)  # same vectors as the default, faster
+            vectors = embed_all(self.lexicon().definitions, embedder.documents, cache)
             with atomic(path) as partial:
                 np.save(partial, vectors)
         mapped: npt.NDArray[np.float16] = np.load(path, mmap_mode="r")
@@ -155,9 +198,9 @@ class Build:
         :raises ValueError: If the config names no evaluation set, or a download's sha256 mismatches.
         """
         cases = self._eval_cases()
-        embedder = Embedder(_model())
+        embedder = Embedder(model_folder(), low_memory=False)
         queries = {name: np.stack([embedder.query(text) for text, _ in c]) for name, c in cases.items()}
-        results = evaluate(self.lexicon(), np.asarray(self.embeddings(), np.float32), queries, cases)
+        results = evaluate(self.lexicon(), self.vectors(), queries, cases)
         (self.directory / "eval.json").write_text(json.dumps(results, indent=2) + "\n")
         log.info("eval:\n%s", summary(results))  # one record, so the table's columns stay aligned
         return results
@@ -169,10 +212,27 @@ class Build:
 
         :returns: The manifest written with the pack.
         """
-        vectors = np.asarray(self.embeddings(), np.float32)
         return write_pack(
-            self.directory / "pack", self.lexicon(), vectors, lang=self.lang, model=MODEL_ID, sources=self.sources()
+            self.directory / "pack",
+            self.lexicon(),
+            self.vectors(),
+            lang=self.lang,
+            model=MODEL_ID,
+            sources=self.sources(),
         )
+
+    def vectors(self) -> npt.NDArray[np.float32]:
+        """Definition vectors the pack is derived from: the embeddings, with glosses anchored if the config says so.
+
+        :returns: One full-length row per definition.
+        """
+        embeddings = np.asarray(self.embeddings(), np.float32)
+        if self.config.gloss_language is None:
+            return embeddings
+        source = Build(self.config.gloss_language)  # the full build: glosses may name any of its terms
+        vectors, count = anchor(self.lexicon(), embeddings, source.lexicon(), source.embeddings())
+        log.info("anchored %s of %s glosses to %s meanings", f"{count:,}", f"{len(vectors):,}", source.lang)
+        return vectors
 
     def install(self, data_dir: Path | None = None) -> Path:
         """Copy the built pack and the embedding model into a revdict data folder, where ``revdict.Engine`` finds
@@ -183,21 +243,58 @@ class Build:
         :returns: The installed pack's folder. A sample build installs under the plain language code.
         """
         root = storage.root(data_dir)
-        pack = self.directory / "pack"
-        if not (pack / "manifest.json").exists():
-            self.assemble()
-        model = storage.model_dir(root)
-        model.mkdir(parents=True, exist_ok=True)
-        for file in (Path(name).name for name in MODEL_FILES):
-            shutil.copy2(_model() / file, model / file)
-        target = storage.pack_dir(root, self.lang)
-        staged = target.with_name(f"{target.name}.partial")  # swap in whole, so Engine never sees a half copy
-        shutil.rmtree(staged, ignore_errors=True)
-        shutil.copytree(pack, staged)
-        shutil.rmtree(target, ignore_errors=True)
-        staged.rename(target)
+        pack, target = self._assembled(), storage.pack_dir(root, self.lang)
+        for source, destination in ((model_folder(), storage.model_dir(root)), (pack, target)):
+            with installer.staging(destination) as staged:  # swapped in whole: Engine never sees a half copy
+                shutil.copytree(source, staged)
         log.info("installed %s and the model into %s", pack, root)
         return target
+
+    def release(self) -> Release:
+        """Package the built pack as release assets in ``build/release``: its archive, the archive's ``.sha256``,
+        and ``index.json``: the published registry plus the other languages released here before, with this pack
+        added. Assembles the pack first if missing.
+        Uploading stays manual; the commands are logged.
+
+        :returns: The pack's registry entry.
+        :raises ValueError: For sample builds, or if this version is already published with other content or
+            is older than the published one.
+        """
+        if self.sample:
+            raise ValueError("sample builds are not released")
+        pack = self._assembled()
+        directory = BUILD_DIR / "release"
+        entry = write_archive(pack, directory, self.config.version)
+        index = installer.published_index()
+        if (local := directory / "index.json").exists():  # other languages released here, maybe not yet published
+            for other in Index.loads(local.read_text()).entries:
+                if other.lang != self.lang:
+                    index = index.add(other)
+        index = index.add(entry)
+        with atomic(local) as partial:
+            partial.write_text(index.dumps())
+        archive, tag = directory / Release.archive_name(self.lang, entry.version), Release.tag(self.lang, entry.version)
+        log.info(
+            "released %s (%.0f MB); publish the pack first, then the index:\n"
+            "  gh release create %s --prerelease --title %s --notes 'CC BY-SA 4.0, see ATTRIBUTION inside.' %s %s\n"
+            "  gh release upload %s %s --clobber   # first time: gh release create %s --prerelease <same file>",
+            archive,
+            entry.size / 1e6,
+            tag,
+            tag,
+            archive,
+            archive.with_name(f"{archive.name}.sha256"),
+            INDEX_TAG,
+            local,
+            INDEX_TAG,
+        )
+        return entry
+
+    def _assembled(self) -> Path:
+        pack = self.directory / "pack"
+        if not (pack / MANIFEST).exists():
+            self.assemble()
+        return pack
 
     def _eval_cases(self) -> Cases:
         if self.config.eval is None:
@@ -208,14 +305,6 @@ class Build:
         if self.config.eval is None:
             return set()
         return {word for cases in self._eval_cases().values() for _, word in cases}
-
-
-def _model() -> Path:
-    """Download (once) the pinned embedding model; returns the directory :class:`Embedder` expects."""
-    for file, sha256 in MODEL_FILES.items():
-        url = f"https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_REVISION}/{file}"
-        fetch(url, DOWNLOADS_DIR / Path(file).name, sha256)
-    return DOWNLOADS_DIR
 
 
 def _sample(lexicon: Lexicon, size: int, anchors: set[str]) -> Lexicon:

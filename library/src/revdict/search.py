@@ -4,6 +4,7 @@ by its best-matching sense plus a word-rarity term. Model-free, so it is
 testable on random vectors.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -11,7 +12,9 @@ import numpy.typing as npt
 
 from revdict.pack import Floats, Ints, Pack, truncate
 
-SHORTLIST = 5_000  # definitions the prefix stage passes on; 2k lost 1.3 pts acc@10 vs exhaustive, 5k 0.3 (CLAUDE.md)
+SHORTLIST = 5_000  # definitions re-ranked (~10 MB scratch at 512 dims); 2k lost 1.3 pts acc@10 vs exhaustive, 5k 0.3
+PREFIX_CHUNK = 32_768  # prefix rows widened to float32 at a time: ~8 MB scratch instead of a 2x float32 copy
+QUERY_BATCH = 16  # queries sharing one pass over the prefix: (queries x definitions) float32 scores, ~33 MB for English
 SAMPLE_STRIDE = 16  # every n-th prefix score estimates the shortlist cut-off, so only ~2x SHORTLIST are selected from
 RARITY_SCALE = 0.2  # score shift for the rarest words at rarity = ±1; close candidates differ by ~0.01-0.05 cosine
 ZIPF_MAX = 8.0  # wordfreq's Zipf scale (log10 of uses per billion words) tops out near 8 for the commonest words
@@ -39,8 +42,8 @@ class Hit:
 
 class Index:
     """
-    Search structures of one open pack. Holds the float prefix (~130 MB for English) and sense mappings in memory;
-    full vectors stay memory-mapped and only shortlisted rows are read.
+    Search structures of one open pack. Holds sense mappings and per-row prefix norms in memory; the float16 prefix
+    and the full vectors stay memory-mapped, and only shortlisted full rows are read.
     """
 
     def __init__(self, pack: Pack) -> None:
@@ -48,9 +51,9 @@ class Index:
         :param pack: Open pack; it must stay open while the index is used.
         """
         self._vectors = pack.vectors
+        self._prefix = pack.prefix
         self._prefix_dims = pack.manifest.prefix_dims
-        # re-normalised after float16 storage, so scores at dims <= prefix length are exact cosines
-        self._prefixes = {self._prefix_dims: truncate(np.asarray(pack.prefix, np.float32), self._prefix_dims)}
+        self._inverse_norms: dict[int, Floats] = {}  # by dims: scores at dims <= prefix length are exact cosines
         senses = pack.sense_index()
         senses = senses[np.argsort(senses[:, 0], kind="stable")]  # grouped by definition
         self._owners = senses[:, 1]  # terms using each definition, definition by definition
@@ -68,10 +71,31 @@ class Index:
         :param min_score: Drop terms scoring below this, if given.
         :returns: Terms by descending score (ties by term index).
         """
+        return self.search_many(query[None], dims=dims, rarity=rarity, limit=limit, min_score=min_score)[0]
+
+    def search_many(
+        self, queries: Floats, *, dims: int, rarity: float, limit: int, min_score: float | None
+    ) -> list[list[Hit]]:
+        """
+        :meth:`search` for several queries, sharing each pass over the prefix (the memory-bound part) between
+        up to :data:`QUERY_BATCH` of them.
+
+        :param queries: Unit query vectors, one per row.
+        :returns: One result list per query, row-aligned with ``queries``.
+        """
         first = min(dims, self._prefix_dims)
-        prefix_scores = self._prefix(first) @ truncate(query, first)
+        results = []
+        for start in range(0, len(queries), QUERY_BATCH):
+            batch = queries[start : start + QUERY_BATCH]
+            for query, prefix_scores in zip(batch, self._prefix_scores(truncate(batch, first)), strict=True):
+                results.append(self._rank(query, prefix_scores, dims, rarity, limit, min_score))
+        return results
+
+    def _rank(
+        self, query: Floats, prefix_scores: Floats, dims: int, rarity: float, limit: int, min_score: float | None
+    ) -> list[Hit]:
         shortlist = np.sort(_top(prefix_scores, SHORTLIST))  # sorted rows read the memory map sequentially
-        if dims > first:
+        if dims > self._prefix_dims:
             rows = np.asarray(self._vectors[shortlist, :dims], np.float32)
             norms = np.sqrt(np.einsum("ij,ij->i", rows, rows))  # cosine without a normalised copy of the rows
             similarity: Floats = ((rows @ truncate(query, dims)) / np.where(norms == 0, 1, norms)).astype(np.float32)
@@ -93,10 +117,26 @@ class Index:
             ranked = ranked[scores[ranked] >= min_score]
         return [Hit(int(owners[i]), int(definitions[i]), float(scores[i])) for i in ranked[:limit]]
 
-    def _prefix(self, dims: int) -> Floats:
-        if dims not in self._prefixes:
-            self._prefixes[dims] = truncate(self._prefixes[self._prefix_dims], dims)
-        return self._prefixes[dims]
+    def _prefix_scores(self, queries: Floats) -> Floats:
+        """Cosine of each query row with every prefix row cut to the queries' length, as ``(queries, rows)``."""
+        dims = queries.shape[1]
+        if dims not in self._inverse_norms:
+            norms = self._chunked(lambda rows: np.sqrt(np.einsum("ij,ij->i", rows, rows))[None], dims, 1)[0]
+            self._inverse_norms[dims] = (1 / np.where(norms == 0, 1, norms)).astype(np.float32)
+        return self._chunked(lambda rows: queries @ rows.T, dims, len(queries)) * self._inverse_norms[dims]
+
+    def _chunked(self, column_wise: Callable[[Floats], Floats], dims: int, height: int) -> Floats:
+        """
+        Apply ``column_wise`` to the prefix, widening float16 rows to float32 a chunk at a time; its output has one
+        column per prefix row, so each query's scores stay contiguous for the top-k selection.
+        """
+        out = np.empty((height, len(self._prefix)), np.float32)
+        scratch = np.empty((min(PREFIX_CHUNK, len(self._prefix)), dims), np.float32)
+        for start in range(0, len(self._prefix), PREFIX_CHUNK):
+            rows = scratch[: min(PREFIX_CHUNK, len(self._prefix) - start)]
+            rows[...] = self._prefix[start : start + len(rows), :dims]
+            out[:, start : start + len(rows)] = column_wise(rows)
+        return out
 
 
 def _top(scores: Floats, k: int) -> Ints:

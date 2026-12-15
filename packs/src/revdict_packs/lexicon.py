@@ -1,6 +1,7 @@
 """kaikki.org Wiktionary entries → slim, deduplicated, frequency-filtered Lexicon."""
 
 import json
+import re
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from functools import cache
@@ -12,6 +13,7 @@ from wordfreq import word_frequency
 from revdict.pack import Lexicon, Sense, Term
 
 Entry = dict[str, Any]  # one kaikki.org JSONL record: a word with one part of speech
+PRONUNCIATION = re.compile(r"/[^/]+/|\[[^\]]+\]")  # whole IPA only: kaikki splits some at commas into fragments
 
 
 def read_entries(path: Path) -> Iterator[Entry]:
@@ -48,10 +50,12 @@ def build_lexicon(entries: Iterable[Entry], lang: str) -> Lexicon:
             tags = tuple(sense.get("tags", ()))
             bases = [b["word"] for b in [*sense.get("form_of", ()), *sense.get("alt_of", ())] if b.get("word")]
             if bases or {"form-of", "alt-of"} & set(tags):
-                forms.update((word, base) for base in bases if base != word)
+                if "misspelling" not in tags:  # else the spell checker would accept "recieve" as a known word
+                    forms.update((word, base) for base in bases if base != word)
             elif glosses := sense.get("glosses"):
                 glossed[word].append((" ".join(glosses[-1].split()), entry.get("pos", ""), tags))
-        if word not in ipa and (sound := next((s["ipa"] for s in entry.get("sounds", ()) if "ipa" in s), None)):
+        sounds = (s.get("ipa", "") for s in entry.get("sounds", ()))
+        if word not in ipa and (sound := next((s for s in sounds if PRONUNCIATION.fullmatch(s)), None)):
             ipa[word] = sound
 
     texts = sorted(glossed)

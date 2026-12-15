@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from revdict.results import Suggestion
+
 
 class Error(Exception):
     """Base class of every error revdict raises on purpose."""
@@ -24,3 +26,30 @@ class NotInstalledError(Error):
 
 class PackError(Error):
     """A language pack is corrupt, incomplete, or incompatible with this version of revdict."""
+
+
+class DownloadError(Error):
+    """
+    Data could not be downloaded: no compatible release exists, the network failed, or a download did not match
+    its pinned checksum. Nothing partial is left installed.
+    """
+
+
+class TermNotFoundError(Error, KeyError):
+    """
+    A term is not in the dictionary (also a :class:`KeyError`, as ``engine[term]`` raises it).
+
+    :ivar term: The text looked up.
+    :ivar lang: Language code of the dictionary.
+    :ivar suggestions: Close known spellings, closest first.
+    """
+
+    def __init__(self, term: str, lang: str, suggestions: tuple[Suggestion, ...] = ()) -> None:
+        self.term = term
+        self.lang = lang
+        self.suggestions = suggestions
+        super().__init__(term)
+
+    def __str__(self) -> str:
+        hint = f"; did you mean {', '.join(s.term for s in self.suggestions)}?" if self.suggestions else ""
+        return f"{self.term!r} is not in the {self.lang!r} dictionary{hint}"

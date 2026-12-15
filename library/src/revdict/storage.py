@@ -4,7 +4,7 @@ outside the installed package.
 
 Layout of a data folder::
 
-    <root>/models/<MODEL_SLUG>/   model_int8.onnx, tokenizer.json
+    <root>/models/<MODEL_SLUG>/   model.onnx, model.onnx.data (its weights), tokenizer.json
     <root>/packs/<lang>/          one language pack (see revdict.pack)
 """
 
@@ -37,9 +37,14 @@ def root(explicit: Path | str | None = None) -> Path:
     return base / "revdict"
 
 
+def packs_dir(data_root: Path) -> Path:
+    """:returns: Folder holding one sub-folder per installed language pack under ``data_root``."""
+    return data_root / "packs"
+
+
 def pack_dir(data_root: Path, lang: str) -> Path:
     """:returns: Folder of the ``lang`` pack under ``data_root``."""
-    return data_root / "packs" / lang
+    return packs_dir(data_root) / lang
 
 
 def model_dir(data_root: Path) -> Path:

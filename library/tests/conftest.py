@@ -1,13 +1,25 @@
-from collections.abc import Callable
+import functools
+import threading
+from collections.abc import Callable, Iterator
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from revdict import installer, registry
 from revdict.embed import MODEL_DIMS, MODEL_ID
 from revdict.pack import Lexicon, Sense, Term, truncate, write_pack
 
 WritePack = Callable[..., tuple[Lexicon, np.ndarray]]
+UNREACHABLE = "http://127.0.0.1:9"  # discard port: connections are refused at once
+
+
+@pytest.fixture(autouse=True)
+def no_real_downloads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never reach GitHub or Hugging Face; download tests point these at a local server instead."""
+    monkeypatch.setattr(registry, "INDEX_URL", f"{UNREACHABLE}/index.json")
+    monkeypatch.setattr(installer, "MODEL_URL", f"{UNREACHABLE}/{{file}}")
 
 
 @pytest.fixture
@@ -40,3 +52,13 @@ def write_random_pack() -> WritePack:
         return lexicon, vectors
 
     return write
+
+
+@pytest.fixture
+def served(tmp_path: Path) -> Iterator[tuple[Path, str]]:
+    """A real local HTTP server over a temporary folder: (folder, base URL)."""
+    handler = functools.partial(SimpleHTTPRequestHandler, directory=str(tmp_path))
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield tmp_path, f"http://127.0.0.1:{server.server_address[1]}"
+        server.shutdown()

@@ -1,6 +1,6 @@
 """
 ABOUT: command line utility to build language packs.
-usage: python -m revdict_packs --help;
+usage: revdict-packs --help  (console script declared in packs/pyproject.toml)
 """
 
 import argparse
@@ -21,13 +21,14 @@ STEPS = (
 def command_line() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Build a language pack.",
-        prog=f"python -m {__package__}",
+        prog="revdict-packs",  # the console script name
     )
     parser.add_argument(
         "step",
         help="pipeline step to run (cached outputs are reused); 'all' runs every step in order; 'install' copies "
-        "the built pack and model into the revdict data folder ($REVDICT_HOME, else the per-user one)",
-        choices=(*STEPS, "all", "install"),
+        "the built pack and model into the revdict data folder ($REVDICT_HOME, else the per-user one); 'release' "
+        "writes the full pack's release archive and updated registry into build/release (uploading is manual)",
+        choices=(*STEPS, "all", "install", "release"),
     )
     parser.add_argument(
         "lang",
@@ -55,15 +56,16 @@ def main() -> None:
         "eval": build.evaluate,
         "assemble": build.assemble,
         "install": build.install,
+        "release": build.release,
     }
-    for step in STEPS if args.step == "all" else (args.step,):
-        if step != "eval" or build.config.eval is not None:  # languages without an eval set skip it
-            actions[step]()
-
-
-if __name__ == "__main__":
     try:
-        main()
+        for step in STEPS if args.step == "all" else (args.step,):
+            if step != "eval" or build.config.eval is not None:  # languages without an eval set skip it
+                actions[step]()
     except KeyboardInterrupt:
         log.warning("interrupted")
         sys.exit(128 + 2)  # shell convention
+
+
+if __name__ == "__main__":
+    main()

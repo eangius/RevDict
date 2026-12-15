@@ -17,3 +17,6 @@ dependencies = [
     "revdict",
     "wordfreq>=3.1",
 ]
+
+[project.scripts]
+revdict-packs = "revdict_packs.cli:main"

@@ -1,6 +1,7 @@
 # revdict
 
-Offline multilingual reverse dictionary: describe a concept, get the word.
+Offline multilingual reverse dictionary: describe a concept, get the word. It also defines words, finds similar
+words or translations and suggests spellings, in English, Spanish and French.
 
 ```python
 import revdict
@@ -13,14 +14,14 @@ print([match.term for match in rd.reverse("the smell of earth after rain", limit
 ['petrichor', 'dew', 'Scotch mist']
 ```
 
-revdict compares the meaning of your description with every definition in Wiktionary, using a small embedding
+revdict compares the meaning of your description with every definition in Wiktionary, using an embedding
 model that runs locally on the CPU. No network or API key is needed once the data is installed.
 
 ```{toctree}
 :maxdepth: 2
 
-installation
 usage
+installation
 api
 ```
 

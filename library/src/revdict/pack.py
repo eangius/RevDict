@@ -11,6 +11,7 @@ import hashlib
 import json
 import sqlite3
 import weakref
+from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -25,6 +26,7 @@ from revdict.errors import PackError
 FORMAT_VERSION = 1
 DIMS = 512  # truncate + int8; chosen on the full English eval (CLAUDE.md, Pending decisions)
 PREFIX_DIMS = 64
+MANIFEST = "manifest.json"  # a pack's first-read file; its presence marks an installed pack
 
 Floats = npt.NDArray[np.float32]
 Ints = npt.NDArray[np.int64]
@@ -151,26 +153,32 @@ def write_pack(
         sources=sources,
         files={name: _sha256(directory / name) for name in (_LEXICON, _VECTORS, _PREFIX)},
     )
-    manifest.save(directory / _MANIFEST)
+    manifest.save(directory / MANIFEST)
     return manifest
 
 
 class Pack:
     """Read-only view of a pack on disk; vectors are memory-mapped, not loaded."""
 
-    def __init__(self, directory: Path) -> None:
-        if not (directory / _MANIFEST).is_file():
+    def __init__(self, directory: Path, *, lang: str | None = None, model: str | None = None) -> None:
+        """
+        :param directory: Pack folder.
+        :param lang: Expected language, if any.
+        :param model: Expected embedding model id, if any: vectors from another model would be silently wrong.
+        :raises PackError: If there is no pack, or it is for another language or model.
+        """
+        if not (directory / MANIFEST).is_file():
             raise PackError(f"no pack at {directory}")
         self.directory = directory
-        self.manifest = Manifest.load(directory / _MANIFEST)
+        self.manifest = Manifest.load(directory / MANIFEST)  # checked before anything else is opened
+        actual = (self.manifest.lang, self.manifest.model)
+        expected = (lang or actual[0], model or actual[1])
+        if expected != actual:
+            raise PackError(f"{directory}: pack is for {actual[0]!r} with model {actual[1]!r}; expected {expected}")
         self.vectors: npt.NDArray[np.int8] = np.load(directory / _VECTORS, mmap_mode="r")
         self.prefix: npt.NDArray[np.float16] = np.load(directory / _PREFIX, mmap_mode="r")
         self.db = _read_only(directory / _LEXICON)
         self._close_db = weakref.finalize(self, self.db.close)  # on garbage collection or exit, if not closed first
-
-    def lexicon(self) -> Lexicon:
-        """:returns: The whole text side, loaded into memory (for building and evaluation, not search)."""
-        return Lexicon.load(self.directory / _LEXICON)
 
     def sense_index(self) -> Ints:
         """:returns: ``(definition, term)`` index pairs, one row per sense, in no particular order."""
@@ -180,6 +188,61 @@ class Pack:
     def frequencies(self) -> npt.NDArray[np.float64]:
         """:returns: wordfreq frequency of each term, by term index."""
         return np.array([f for (f,) in self.db.execute("SELECT frequency FROM terms ORDER BY id")], np.float64)
+
+    def find(self, text: str) -> int | None:
+        """
+        :param text: A term, or an inflected or variant spelling of one.
+        :returns: Index of the matching term, preferring an exact-case match over a case-insensitive one and a
+            term over a spelling; among several bases (e.g. "leaves"), the most frequent. ``None`` if unknown.
+        """
+        for query in _FIND:
+            if row := self.db.execute(query, (text,)).fetchone():
+                return int(row[0])
+        return None
+
+    def bases(self, form: str) -> list[str]:
+        """
+        :param form: An inflected or variant spelling, matched exactly, else ignoring (ASCII) case.
+        :returns: The terms it is a spelling of, most frequent first; empty if none.
+        """
+        for collation in ("BINARY", "NOCASE"):
+            rows = self.db.execute(
+                "SELECT DISTINCT t.text, t.frequency FROM spellings s JOIN terms t ON t.id = s.term"
+                f" WHERE s.form = ? COLLATE {collation} ORDER BY t.frequency DESC, t.text",
+                (form,),
+            ).fetchall()
+            if rows:
+                return [text for text, _ in rows]
+        return []
+
+    def entry(self, term: int) -> tuple[str, str | None, list[tuple[int, str, str, tuple[str, ...]]]]:
+        """
+        :param term: Term index.
+        :returns: The term's text, pronunciation (or ``None``), and senses in dictionary order as
+            ``(definition index, definition text, part of speech, tags)``.
+        """
+        text, ipa = self.db.execute("SELECT text, ipa FROM terms WHERE id = ?", (term,)).fetchone()
+        senses = self.db.execute(
+            "SELECT s.definition, d.text, s.pos, s.tags FROM senses s JOIN definitions d ON d.id = s.definition"
+            " WHERE s.term = ? ORDER BY s.rowid",
+            (term,),
+        )
+        return text, ipa, [(definition, gloss, pos, _split_tags(tags)) for definition, gloss, pos, tags in senses]
+
+    def terms(self) -> Iterator[str]:
+        """:returns: Every term's text, alphabetically (by code point), read lazily."""
+        return (text for (text,) in self.db.execute("SELECT text FROM terms ORDER BY id"))
+
+    def single_words(self) -> list[tuple[str, int, bool]]:
+        """
+        :returns: ``(spelling, term index, is the term itself)`` of every one-word term and inflected or variant
+            spelling (whose term is its base).
+        """
+        rows = self.db.execute(
+            "SELECT text, id, 1 FROM terms WHERE instr(text, ' ') = 0"
+            " UNION ALL SELECT form, term, 0 FROM spellings WHERE instr(form, ' ') = 0"
+        )
+        return [(spelling, term, bool(own)) for spelling, term, own in rows]
 
     def describe(self, term: int, definition: int) -> tuple[str, str, str, tuple[str, ...]]:
         """
@@ -212,7 +275,7 @@ class Pack:
         self.close()
 
 
-_MANIFEST, _LEXICON, _VECTORS, _PREFIX = "manifest.json", "lexicon.sqlite", "vectors.npy", "prefix.npy"
+_LEXICON, _VECTORS, _PREFIX = "lexicon.sqlite", "vectors.npy", "prefix.npy"
 
 _SCHEMA = """
 CREATE TABLE terms (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, frequency REAL NOT NULL, ipa TEXT);
@@ -222,7 +285,16 @@ CREATE TABLE spellings (form TEXT NOT NULL, term INTEGER NOT NULL);
 CREATE INDEX senses_term ON senses (term);
 CREATE INDEX senses_definition ON senses (definition);
 CREATE INDEX spellings_form ON spellings (form);
+CREATE INDEX terms_text_nocase ON terms (text COLLATE NOCASE);
+CREATE INDEX spellings_form_nocase ON spellings (form COLLATE NOCASE);
 """
+_FIND = (  # term lookup, most specific first: exact term, exact spelling, then the same ignoring (ASCII) case
+    "SELECT id FROM terms WHERE text = ?",
+    "SELECT t.id FROM spellings s JOIN terms t ON t.id = s.term WHERE s.form = ? ORDER BY t.frequency DESC",
+    "SELECT id FROM terms WHERE text = ? COLLATE NOCASE ORDER BY frequency DESC",
+    "SELECT t.id FROM spellings s JOIN terms t ON t.id = s.term WHERE s.form = ? COLLATE NOCASE"
+    " ORDER BY t.frequency DESC",
+)
 
 
 def _read_only(path: Path) -> sqlite3.Connection:

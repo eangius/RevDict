@@ -6,7 +6,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from revdict import PackError
-from revdict.embed import MODEL_DIMS
+from revdict.embed import MODEL_DIMS, MODEL_ID
 from revdict.pack import DIMS, Lexicon, Pack, Sense, Term, truncate, write_pack
 
 words = st.text(min_size=1, max_size=12)
@@ -39,7 +39,7 @@ def test__pack_round_trips_text_and_preserves_vector_cosines(
     with Pack(directory) as pack:
         pack.verify()
         assert pack.manifest == manifest
-        assert pack.lexicon() == lexicon
+        assert Lexicon.load(directory / "lexicon.sqlite") == lexicon
         cosines = np.sum(truncate(pack.vectors.astype(np.float32), DIMS) * truncate(vectors, DIMS), axis=1)
         assert np.all(cosines > 0.999)  # int8 storage keeps search order
 
@@ -60,3 +60,15 @@ def test__corrupt_or_unsupported_packs_are_rejected(tmp_path: Path) -> None:
     with pytest.raises(PackError, match="format version"):
         Pack(tmp_path)
     assert manifest.format_version == 1
+
+
+# Opening a pack for the wrong language or embedding model fails before anything is mapped.
+@pytest.mark.parametrize("expected", [{"lang": "yy"}, {"model": "another-model"}])
+def test__packs_for_another_language_or_model_are_refused(
+    tmp_path: Path, write_random_pack, expected: dict[str, str]
+) -> None:
+    write_random_pack(tmp_path, lang="xx")
+    with Pack(tmp_path, lang="xx", model=MODEL_ID):
+        pass
+    with pytest.raises(PackError, match="expected"):
+        Pack(tmp_path, **expected)

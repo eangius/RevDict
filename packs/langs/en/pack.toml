@@ -1,4 +1,10 @@
 # English pack: definitions come from the kaikki.org extraction of English Wiktionary.
 source = "https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl"
-probes = ["ocean", "tomorrow", "dog"]  # kept in every sample build: the acceptance tests use them
 eval = "hill2016"  # Hill et al. 2016 reverse-dictionary test sets
+version = 1  # pack version: bump for any released change of data or format; released archives are immutable
+
+[examples]  # known answers, checked on built packs by packs/tests/test_acceptance.py (see revdict_packs.build.Examples)
+inflections = [["dogs", "dog"]]
+misspellings = [["tommorow", "tomorrow"], ["oecan", "ocean"]]
+synonyms = [["tomorrow", "morrow"]]
+descriptions = [["a vast body of salt water", "ocean"], ["the day after today", "tomorrow"]]

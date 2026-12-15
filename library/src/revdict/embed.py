@@ -7,24 +7,46 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
-import numpy.typing as npt
 import onnxruntime as ort
 from tokenizers import Tokenizer
 
 from revdict.errors import NotInstalledError
+from revdict.pack import Floats
 
 MODEL_REPO = "onnx-community/Qwen3-Embedding-0.6B-ONNX"
 MODEL_REVISION = "c25a394dd583836952667c12f008335071b3f43d"
-MODEL_FILES = {  # repo path -> sha256 (None: small, not pinned by hash)
+MODEL_FILES = {  # upstream repo path -> sha256; downloaded, then converted to INSTALLED_FILES by externalize()
     "onnx/model_int8.onnx": "6d0ea863f78b4a84afa3c7fcba1ec341572b5e28121aef77b7092b1dfdf679c7",
-    "tokenizer.json": None,
+    "tokenizer.json": "def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a",
 }
+# Installed model folder. The weights live beside the graph as ONNX external data, which ONNX Runtime
+# memory-maps; inside the graph file they would be parsed and copied (measured: +932 MB loaded vs +468 MB).
+MODEL_GRAPH = "model.onnx"
+MODEL_WEIGHTS = "model.onnx.data"  # file name recorded inside MODEL_GRAPH
+MODEL_TOKENIZER = "tokenizer.json"
+INSTALLED_FILES = (MODEL_GRAPH, MODEL_WEIGHTS, MODEL_TOKENIZER)
+MODEL_URL = f"https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_REVISION}/{{file}}"  # .format(file=repo path)
 MODEL_ID = f"{MODEL_REPO}@{MODEL_REVISION[:12]}/model_int8"
 MODEL_SLUG = MODEL_ID.replace("/", "_")  # MODEL_ID as one folder name
 MODEL_DIMS = 1024  # width of the model's output vectors, before any pack reduction
 QUERY_TASK = "Given a description of a concept, retrieve the dictionary definitions of the word it describes"
 
-Floats = npt.NDArray[np.float32]
+
+def externalize(graph: Path, folder: Path) -> None:
+    """
+    Re-save a downloaded ONNX model in the installed layout: weights moved to :data:`MODEL_WEIGHTS`, computation
+    unchanged (outputs bit-identical). One-off, when the model is installed: it loads the inline model, so memory
+    peaks at about twice the model size (~1.4 GB for Qwen3).
+
+    :param graph: ONNX file with its weights inline, as published upstream.
+    :param folder: Existing folder; receives :data:`MODEL_GRAPH` and :data:`MODEL_WEIGHTS`.
+    """
+    options = ort.SessionOptions()
+    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL  # serialise the graph as-is
+    options.optimized_model_filepath = str(folder / MODEL_GRAPH)
+    options.add_session_config_entry("session.optimized_model_external_initializers_file_name", MODEL_WEIGHTS)
+    options.add_session_config_entry("session.optimized_model_external_initializers_min_size_in_bytes", "1024")
+    ort.InferenceSession(str(graph), sess_options=options, providers=["CPUExecutionProvider"])
 
 
 class Embedder:
@@ -36,16 +58,23 @@ class Embedder:
     makes a text's vector depend on its neighbours (measured cosine ~0.95 vs alone).
     """
 
-    def __init__(self, model_dir: Path, *, max_tokens: int = 128) -> None:
+    def __init__(self, model_dir: Path, *, max_tokens: int = 128, low_memory: bool = True) -> None:
         """
-        :param model_dir: Folder holding the files of :data:`MODEL_FILES` (flat, by file name).
+        :param model_dir: Folder holding the files of :data:`INSTALLED_FILES`.
         :param max_tokens: Longer texts are truncated to this many tokens.
+        :param low_memory: Keep the weights memory-mapped instead of pre-packing a faster private copy; costs are
+            measured on :class:`revdict.Engine`. Vectors are bit-identical either way.
         :raises NotInstalledError: If a model file is missing.
         """
-        if not all((model_dir / Path(name).name).is_file() for name in MODEL_FILES):
+        if not all((model_dir / name).is_file() for name in INSTALLED_FILES):
             raise NotInstalledError(None, model_dir)
-        self._session = ort.InferenceSession(str(model_dir / "model_int8.onnx"), providers=["CPUExecutionProvider"])
-        self._tokenizer = Tokenizer.from_file(str(model_dir / "tokenizer.json"))  # appends <|endoftext|>
+        options = ort.SessionOptions()
+        if low_memory:
+            options.add_session_config_entry("session.disable_prepacking", "1")
+        self._session = ort.InferenceSession(
+            str(model_dir / MODEL_GRAPH), sess_options=options, providers=["CPUExecutionProvider"]
+        )
+        self._tokenizer = Tokenizer.from_file(str(model_dir / MODEL_TOKENIZER))  # appends <|endoftext|>
         self._tokenizer.enable_truncation(max_tokens)
         self._past = [i for i in self._session.get_inputs() if i.name.startswith("past_key_values.")]
 

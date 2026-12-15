@@ -8,7 +8,11 @@ members = [
 ]
 
 [dependency-groups]
-test = ["pytest>=8", "hypothesis>=6"]
+test = [
+    "pytest>=8",
+    "hypothesis>=6",
+    "onnx>=1.17",   # builds tiny ONNX models in tests
+]
 lint = [
     "ruff>=0.8",
     "mypy>=1.13",
@@ -29,7 +33,6 @@ revdict = { workspace = true }
 testpaths = [
     "library/tests",
     "packs/tests",
-    "packs/langs/*/tests"
 ]
 addopts = ["--import-mode=importlib", "--strict-markers"]
 markers = ["slow: needs the real model and language packs"]
@@ -66,5 +69,5 @@ files = [
 ]
 
 [[tool.mypy.overrides]]
-module = ["onnxruntime"]  # ships no type hints
+module = ["onnxruntime", "onnxruntime.*"]  # ships no type hints
 ignore_missing_imports = true

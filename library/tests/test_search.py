@@ -60,3 +60,13 @@ def test__top_k_selection_is_exact(seed: int) -> None:
     skewed = scores.copy()
     skewed[::16] = 10  # sampled scores all top, so the cut-off admits only them: too few for k = 8,000 -> fallback
     assert set(_top(skewed, 8_000).tolist()) == set(np.argsort(-skewed, kind="stable")[:8_000].tolist())
+
+
+# Batched queries rank exactly as one query at a time, across batch boundaries.
+def test__batched_search_equals_single_searches(tmp_path: Path, write_random_pack) -> None:
+    _, vectors = write_random_pack(tmp_path, seed=4)
+    queries = truncate(vectors[:20] + np.random.default_rng(4).normal(0, 0.05, (20, MODEL_DIMS)), MODEL_DIMS)
+    with Pack(tmp_path) as pack:
+        index = Index(pack)
+        settings = {"dims": 256, "rarity": -0.25, "limit": 10, "min_score": None}
+        assert index.search_many(queries, **settings) == [index.search(query, **settings) for query in queries]
