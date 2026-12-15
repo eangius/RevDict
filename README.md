@@ -1,4 +1,4 @@
-# RevDict
+# Reverse Dictionary
 
 [![ci](https://github.com/eangius/RevDict/actions/workflows/ci.yml/badge.svg)](https://github.com/eangius/RevDict/actions/workflows/ci.yml)
 

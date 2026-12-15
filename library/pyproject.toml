@@ -29,7 +29,7 @@ classifiers = [
 ]
 dependencies = [
     "numpy>=2.0",         # vector search, Levenshtein
-    "onnxruntime>=1.29",  # runs the embedding model; older versions compute vectors unlike the packs' (packs/tests/test_model.py)
+    "onnxruntime>=1.20",  # runs the embedding model
     "tokenizers>=0.20",   # model tokenizer; pulls huggingface-hub transitively (under review)
 ]
 
